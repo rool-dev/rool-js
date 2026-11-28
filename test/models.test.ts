@@ -29,6 +29,6 @@ test("getModels reads the catalog, passing through values the SDK predates", asy
     },
   });
 
-  assert.deepEqual(await client.getModels(), catalog);
-  assert.deepEqual(paths, ["/v2/models"]);
+  assert.deepEqual(await client.machine("machine-1").getModels(), catalog);
+  assert.deepEqual(paths, ["/v2/machines/machine-1/models"]);
 });

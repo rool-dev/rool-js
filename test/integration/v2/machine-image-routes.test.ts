@@ -74,17 +74,11 @@ async function main(): Promise<void> {
     await client.createMachine({ name: `SDK machine image ${Date.now()}` }),
   );
   assert.equal(created.machineImage, null);
-  const { editRefusal, ...state } = await client
-    .machine(created.id)
-    .machineImage.get();
-  assert.deepEqual(state, {
-    machineImage: null,
-    editing: false,
-    changing: false,
-    error: null,
-    bootFailure: null,
-  });
-  assert([null, "plan"].includes(editRefusal));
+  const state = await client.machine(created.id).machineImage.get();
+  assert.equal(state.machineImage, null);
+  assert.equal(state.changing, false);
+  assert.equal(state.error, null);
+  assert.equal(state.bootFailure, null);
 
   console.log("\n✅ SDK machine image smoke tests passed.");
 }

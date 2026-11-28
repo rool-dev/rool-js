@@ -4,7 +4,7 @@ title: Machine images
 
 A machine image decides the system a machine runs: its installed software and system files, not its data. It is a recipe of shell steps run as root over the stock Rool system, with files put over the result, kept as numbered revisions. Machine images belong to an account, and a machine follows the default revision of the one it runs.
 
-Revisions are made on a machine. In edit mode it records steps and files, run by its agent or in its shell with `rool-machine-image`, and a save turns them into a revision. The SDK starts and saves an edit, lists and administers machine images, moves machines between them, and works with the Rool Hub.
+Revisions are made on a machine: a machine image is checked out as a tree of steps and files in a folder of the machine's drive, changed by its agent or by hand, and a save there builds the tree into a revision. The SDK lists and administers machine images, moves machines between them, and works with the Rool Hub.
 
 ## An account's machine images
 
@@ -21,7 +21,7 @@ console.log((await image.get()).description);
 const revision = await image.getRevision(2);
 console.log(revision.recipe, revision.files);
 
-await image.update({ description: "R and the tidyverse." });
+await image.update({ name: "Data" });
 await image.setDefaultRevision(2);
 await image.delete();
 ```
@@ -66,25 +66,17 @@ stop();
 
 A new machine can start on a machine image with `createMachine({ name, machineImageId })`.
 
-### Edit and save
+### Making and changing one
 
-```ts
-const { editRefusal } = await machine.machineImage.get();
-if (editRefusal === null) await machine.machineImage.startEditing();
+Revisions are made on a machine, by its agent or in its shell with `rool-machine-image`. A machine image is checked out as a tree in a folder of the machine's drive: `steps/`, one shell step per file, and `files/`, which mirrors `/`. `rool-machine-image check` builds a tree without saving it, and `rool-machine-image save` builds it and adds the revision to the tree's machine image; `save-as` makes a new machine image from a tree. A save moves no machine: `rool-machine-image use <machine-image> <rev>` runs a revision on one. Only the machine's owner can check or save, on a plan that includes it.
 
-// The agent or a shell records steps and files. Then one of:
-await machine.machineImage.save(); // the machine image's next revision
-// or
-await machine.machineImage.saveAs({ name: "Data", description: "R and the tidyverse." }); // a new machine image
-```
+A new revision runs nowhere until a machine is moved onto it or `setDefaultRevision()` moves the machines that follow the default.
 
-`startEditing()` restarts the machine into edit mode and `discardEdits()` leaves it without saving. `editRefusal` says why the caller cannot start: `permission`, `plan` when the plan that pays for the machine does not include editing, or `other_members`, since only a machine with no other members can be edited. Treat a value you do not know as a refusal: the server may add reasons. Ask `editRefusal` rather than the `machine.image.edit` action of `client.acl`, which covers the permission alone. A machine on the stock system has no machine image to add to, so its first save is `saveAs()`.
-
-`save()` and `saveAs()` resolve once the save is asked for. The machine restarts on the new revision when it is built; if the build fails it stays in edit mode and `error` says why. The new revision runs on this machine only, until `setDefaultRevision()` moves the others.
+A revision's description is the file `/etc/rool/machine-image.txt` among its files. A machine image's `description` is that of its default revision, so `update()` renames and cannot change it.
 
 ### The default theme and icon
 
-A machine image can carry a theme and an icon, as files under `/etc/rool`: `theme.json`, and `icon.webp`, `icon.png` or `icon.jpg`. A save from a machine with a theme or icon of its own puts them there. A revision's `theme` and `icon` hold what its files carry, and a machine's summary gives those of the revision it runs under `machineImage`. The machine's own win:
+A machine image can carry a theme and an icon, as files under `/etc/rool`: `theme.json`, and `icon.webp`, `icon.png` or `icon.jpg`. They are files of its tree like any other, put there by whoever makes it. A revision's `theme` and `icon` hold what its files carry, and a machine's summary gives those of the revision it runs under `machineImage`. The machine's own win:
 
 ```ts
 for (const summary of await client.listMachines()) {
