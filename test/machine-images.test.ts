@@ -110,32 +110,24 @@ test("the Hub lists machine images and shows one", async () => {
 
 test("a machine reads and changes the machine image it runs", async () => {
   const state: MachineImageState = {
-    machineImage: { id: "img", name: "Data", revision: 2, defaultRevision: 2 }, editing: false, changing: true, error: null, bootFailure: null, editRefusal: null,
+    machineImage: { id: "img", name: "Data", revision: 2, defaultRevision: 2 }, changing: true, error: null, bootFailure: null,
   };
   const { client, requests } = recordingClient((_path, method) => (method === "GET" ? state : { message: "ok" }));
   const api = client.machine("m/1").machineImage;
   assert.deepEqual(await api.get(), state);
   await api.use("img");
   await api.use(null);
-  await api.startEditing();
-  await api.save();
-  await api.saveAs({ name: "Data", description: "For data work." });
-  await api.discardEdits();
   const base = "/v2/machines/m%2F1/machine-image";
   assert.deepEqual(requests, [
     { path: base, method: "GET", body: undefined },
     { path: base, method: "PUT", body: { machineImageId: "img" } },
     { path: base, method: "PUT", body: { machineImageId: null } },
-    { path: `${base}/edit`, method: "POST", body: undefined },
-    { path: `${base}/save`, method: "POST", body: {} },
-    { path: `${base}/save`, method: "POST", body: { name: "Data", description: "For data work." } },
-    { path: `${base}/discard`, method: "POST", body: undefined },
   ]);
 });
 
 test("a machine image watch re-reads on its machine's changes and stops when asked", async () => {
   const events = new Set<(event: RoolClientEvent) => void>();
-  let state: MachineImageState = { machineImage: null, editing: false, changing: true, error: null, bootFailure: null, editRefusal: "plan" };
+  let state: MachineImageState = { machineImage: null, changing: true, error: null, bootFailure: null };
   let requests = 0;
   const machine = new RoolMachine("m1", {
     send: async () => { throw new Error("Unexpected send"); },

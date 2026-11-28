@@ -89,8 +89,8 @@ export class AccountMachineImagesClient implements AccountMachineImagesApi {
   }
 }
 
-/** One machine image of an account. New revisions are saved from a machine in
- *  edit mode: `machine(id).machineImage.save()`. */
+/** One machine image of an account. New revisions are saved on a machine,
+ *  from a tree in its drive, with `rool-machine-image save`. */
 export class RoolMachineImageApi {
   private readonly path: string;
 
@@ -236,18 +236,7 @@ export interface MachineImageSelectionApi {
   /** null for the stock system. Resolves once asked; the machine restarts
    *  when the revision is built, so `watch()` for `changing` and `error`. */
   use(machineImageId: string | null): Promise<void>;
-  /** Restarts the machine. Refused when `MachineImageState.editRefusal` is
-   *  set; `machine_image_not_available` for `plan`. */
-  startEditing(): Promise<void>;
-  /** Saves the edit as the machine image's next revision. Resolves once
-   *  asked, like `use()`; `machine_image_not_saved` when it cannot be. */
-  save(): Promise<void>;
-  /** Saves the edit as a new machine image; the only save on the stock system. */
-  saveAs(settings: MachineImageSettings): Promise<void>;
-  /** Leaves edit mode without saving and restarts the machine. */
-  discardEdits(): Promise<void>;
 }
-
 export class MachineImageSelectionClient implements MachineImageSelectionApi {
   private readonly path: string;
   private readonly watched: WatchedValue<MachineImageState | null>;
@@ -282,24 +271,5 @@ export class MachineImageSelectionClient implements MachineImageSelectionApi {
       this.path,
       jsonRequest("PUT", { machineImageId }),
     );
-  }
-
-  async startEditing(): Promise<void> {
-    await this.transport.request(`${this.path}/edit`, { method: "POST" });
-  }
-
-  async save(): Promise<void> {
-    await this.transport.request(`${this.path}/save`, jsonRequest("POST", {}));
-  }
-
-  async saveAs({ name, description }: MachineImageSettings): Promise<void> {
-    await this.transport.request(
-      `${this.path}/save`,
-      jsonRequest("POST", { name, description }),
-    );
-  }
-
-  async discardEdits(): Promise<void> {
-    await this.transport.request(`${this.path}/discard`, { method: "POST" });
   }
 }

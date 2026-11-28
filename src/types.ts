@@ -875,15 +875,10 @@ export interface MachineImageDefaultChange {
 export interface MachineImageState {
   /** null on the stock system. */
   machineImage: { id: string; name: string; revision: number; defaultRevision: number } | null;
-  editing: boolean;
-  /** A save or a switch is building; the machine restarts when it is done. */
+  /** A move to another machine image or revision is building; the machine restarts when it is done. */
   changing: boolean;
   /** Why the last change failed. */
   error: string | null;
   /** Why the revision failed to build at boot, leaving the machine on the stock system. */
   bootFailure: string | null;
-  /** Why the caller cannot start editing here; null when they can. `plan`: the
-   *  plan that pays for the machine does not include it. `other_members`: only
-   *  a machine with no other members can. The server may add reasons. */
-  editRefusal: "permission" | "plan" | "other_members" | (string & {}) | null;
 }
