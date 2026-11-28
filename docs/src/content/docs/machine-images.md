@@ -21,7 +21,7 @@ console.log((await image.get()).description);
 const revision = await image.getRevision(2);
 console.log(revision.recipe, revision.files);
 
-await image.update({ description: "R and the tidyverse." });
+await image.update({ name: "Data" });
 await image.setDefaultRevision(2);
 await image.delete();
 ```
@@ -72,9 +72,11 @@ Revisions are made on a machine, by its agent or in its shell with `rool-machine
 
 A new revision runs nowhere until a machine is moved onto it or `setDefaultRevision()` moves the machines that follow the default.
 
+A revision's description is the file `/etc/rool/machine-image.txt` among its files. A machine image's `description` is that of its default revision, so `update()` renames and cannot change it.
+
 ### The default theme and icon
 
-A machine image can carry a theme and an icon, as files under `/etc/rool`: `theme.json`, and `icon.webp`, `icon.png` or `icon.jpg`. A save from a machine with a theme or icon of its own puts them there. A revision's `theme` and `icon` hold what its files carry, and a machine's summary gives those of the revision it runs under `machineImage`. The machine's own win:
+A machine image can carry a theme and an icon, as files under `/etc/rool`: `theme.json`, and `icon.webp`, `icon.png` or `icon.jpg`. They are files of its tree like any other, put there by whoever makes it. A revision's `theme` and `icon` hold what its files carry, and a machine's summary gives those of the revision it runs under `machineImage`. The machine's own win:
 
 ```ts
 for (const summary of await client.listMachines()) {

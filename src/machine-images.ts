@@ -117,7 +117,9 @@ export class RoolMachineImageApi {
     );
   }
 
-  /** `machine_image_name_taken` for a name the account already uses. */
+  /** Renames: `machine_image_name_taken` for a name the account already uses.
+   *  A description is a revision's, from its files, and one given here must be
+   *  the one the machine image has. */
   update(settings: Partial<MachineImageSettings>): Promise<MachineImage> {
     return this.transport.requestJson(
       this.path,
