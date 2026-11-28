@@ -102,14 +102,19 @@ async function main(): Promise<void> {
   await requireLocalProxy();
 
   const account = await client.getUser();
-  const catalog = await client.getModels();
-  const defaultModel = catalog.models.find((m) => m.id === catalog.default);
-  assert(defaultModel);
-  const lightest = { model: defaultModel.id, effort: defaultModel.efforts[0].id };
   const created = machineCleanup.track(
     await client.createMachine({ name: `SDK agent routes ${Date.now()}` }),
   );
   const machine = client.machine(created.id);
+
+  console.log("Reading the model catalog...");
+  const catalog = await machine.getModels();
+  const defaultModel = catalog.models.find((m) => m.id === catalog.default);
+  assert(defaultModel);
+  for (const model of catalog.models) {
+    assert(model.efforts.some((e) => e.id === model.defaultEffort));
+  }
+  const lightest = { model: defaultModel.id, effort: defaultModel.efforts[0].id };
 
   console.log("Reading the stock agent without watching files...");
   assert.equal(machine.files.isWatching, false);
