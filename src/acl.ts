@@ -85,7 +85,7 @@ export type MachineAction =
   | "machine.copy"
   | "machine.move"
   | "machine.delete"
-  | "machine.image.edit"
+  | "machine.image.write"
   | "machine.leave"
   | "machine.members.read"
   | "machine.members.write"
