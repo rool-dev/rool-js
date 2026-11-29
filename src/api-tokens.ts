@@ -14,6 +14,8 @@ export interface ApiToken {
   lastUsedAt: string | null;
   /** UTC ISO timestamp, or null for no expiry. Expired tokens remain manageable. */
   expiresAt: string | null;
+  /** Revoked tokens cannot authenticate, but retain their secret and stored grants. */
+  revoked: boolean;
   grants: ApiTokenGrant[];
   revision: string;
 }
@@ -23,7 +25,9 @@ export interface UpdateApiToken {
   grants?: ApiTokenGrant[];
   /** Future UTC ISO timestamp, null to remove expiry, or omitted to leave unchanged. */
   expiresAt?: string | null;
-  /** Revision from the latest read, covering the name, grants and expiry. */
+  /** Disable or restore the token without deleting it. Omit to leave unchanged. */
+  revoked?: boolean;
+  /** Revision from the latest read, covering the name, grants, expiry and revocation. */
   revision: string;
 }
 
@@ -54,7 +58,12 @@ export interface AccountApiTokensApi {
   create(input: CreateApiToken): Promise<CreatedApiToken>;
   update(tokenId: string, input: UpdateApiToken): Promise<void>;
   rename(tokenId: string, name: string): Promise<void>;
-  revoke(tokenId: string): Promise<void>;
+  /** Disable the token, retaining its secret, grants and private files, subject to expiry. */
+  revoke(tokenId: string, revision: string): Promise<void>;
+  /** Restore the same secret, rechecking editor and creator authority. Expiry still applies. */
+  restore(tokenId: string, revision: string): Promise<void>;
+  /** Permanently delete the token. Use this instead of revocation for compromised secrets. */
+  delete(tokenId: string): Promise<void>;
 }
 
 export class AccountApiTokensClient implements AccountApiTokensApi {
@@ -107,7 +116,15 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
     return this.patch(tokenId, input);
   }
 
-  private async patch(tokenId: string, input: { name?: string; grants?: ApiTokenGrant[]; expiresAt?: string | null; revision?: string }): Promise<void> {
+  revoke(tokenId: string, revision: string): Promise<void> {
+    return this.update(tokenId, { revoked: true, revision });
+  }
+
+  restore(tokenId: string, revision: string): Promise<void> {
+    return this.update(tokenId, { revoked: false, revision });
+  }
+
+  private async patch(tokenId: string, input: { name?: string; grants?: ApiTokenGrant[]; expiresAt?: string | null; revoked?: boolean; revision?: string }): Promise<void> {
     await this.transport.request(this.tokenPath(tokenId), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -115,7 +132,7 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
     });
   }
 
-  async revoke(tokenId: string): Promise<void> {
+  async delete(tokenId: string): Promise<void> {
     await this.transport.request(this.tokenPath(tokenId), { method: "DELETE" });
   }
 

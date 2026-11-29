@@ -9,6 +9,7 @@ const token: ApiToken = {
   createdAt: "2026-06-01T00:00:00.000Z",
   lastUsedAt: null,
   expiresAt: null,
+  revoked: false,
   revision: "revision",
   grants: [{ machineId: "machine", actions: ["machine.exec"] }],
 };
@@ -38,7 +39,9 @@ test("account API tokens use collection and item routes without caching secrets"
   assert.deepEqual(await api.get("token/one"), token);
   assert.equal(await api.rename("token/one", "New name"), undefined);
   assert.equal(await api.update("token/one", { grants: [], revision: token.revision }), undefined);
-  assert.equal(await api.revoke("token/one"), undefined);
+  assert.equal(await api.revoke("token/one", token.revision), undefined);
+  assert.equal(await api.restore("token/one", "revoked"), undefined);
+  assert.equal(await api.delete("token/one"), undefined);
   const path = "https://api.example/v2/accounts/account%2Fone/api-tokens";
   assert.deepEqual(calls, [
     { url: path, method: "POST", body: input },
@@ -46,12 +49,16 @@ test("account API tokens use collection and item routes without caching secrets"
     { url: `${path}/token%2Fone`, method: "GET", body: null },
     { url: `${path}/token%2Fone`, method: "PATCH", body: { name: "New name" } },
     { url: `${path}/token%2Fone`, method: "PATCH", body: { grants: [], revision: token.revision } },
+    { url: `${path}/token%2Fone`, method: "PATCH", body: { revoked: true, revision: token.revision } },
+    { url: `${path}/token%2Fone`, method: "PATCH", body: { revoked: false, revision: "revoked" } },
     { url: `${path}/token%2Fone`, method: "DELETE", body: null },
   ]);
   assert.throws(() => api.get(""), /tokenId/);
   await assert.rejects(api.rename("", "name"), /tokenId/);
-  await assert.rejects(api.revoke(""), /tokenId/);
-  assert.equal(calls.length, 6);
+  await assert.rejects(api.revoke("", token.revision), /tokenId/);
+  await assert.rejects(api.restore("", token.revision), /tokenId/);
+  await assert.rejects(api.delete(""), /tokenId/);
+  assert.equal(calls.length, 8);
 });
 
 test("token expiry preserves timestamps, explicit null and omission", async () => {
@@ -86,6 +93,49 @@ test("token expiry preserves timestamps, explicit null and omission", async () =
   assert.deepEqual(await api.list(), [expiring]);
 });
 
+test("token revocation preserves metadata and supports combined updates", async () => {
+  const calls: unknown[] = [];
+  const revoked = { ...token, revoked: true, revision: "revoked" };
+  const client = new RoolClient({
+    fetch: async (url, init) => {
+      if (init?.method === "PATCH") {
+        calls.push(JSON.parse(String(init.body)));
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(String(url).endsWith("/api-tokens") ? { tokens: [revoked] } : revoked);
+    },
+  });
+  const api = client.account("account").apiTokens;
+  assert.deepEqual(await api.get(token.id), revoked);
+  assert.deepEqual(await api.list(), [revoked]);
+  for (const value of [true, false]) {
+    const input = { revoked: value, name: "Updated", grants: [], expiresAt: null, revision: revoked.revision };
+    assert.equal(await api.update(token.id, input), undefined);
+    assert.deepEqual(calls.at(-1), input);
+  }
+});
+
+test("token revocation failures preserve server problems without retries", async () => {
+  for (const [status, code] of [[400, "invalid_api_token"], [409, "token_changed"], [403, "forbidden"], [404, "not_found"]] as const) {
+    let calls = 0;
+    const client = new RoolClient({
+      fetch: async () => {
+        calls++;
+        return Response.json({ type: "about:blank", title: "Rejected", status, code }, { status });
+      },
+    });
+    const api = client.account("account").apiTokens;
+    for (const operation of [
+      () => api.revoke(token.id, token.revision),
+      () => api.restore(token.id, token.revision),
+      () => api.update(token.id, { revoked: false, grants: [], revision: token.revision }),
+    ]) {
+      await assert.rejects(operation, (error: unknown) => error instanceof RoolProblem && error.status === status && error.code === code);
+    }
+    assert.equal(calls, 3);
+  }
+});
+
 test("token expiry validation and revision conflicts preserve server problems", async () => {
   for (const [status, code] of [[400, "invalid_token_expiry"], [409, "token_changed"]] as const) {
     const client = new RoolClient({
@@ -113,7 +163,8 @@ test("token management preserves server problems on every operation", async () =
   for (const operation of [
     () => api.list(), () => api.get("token"),
     () => api.create({ name: "CI", grants: [] }),
-    () => api.rename("token", "CI"), () => api.revoke("token"),
+    () => api.rename("token", "CI"), () => api.delete("token"),
+    () => api.revoke("token", token.revision), () => api.restore("token", token.revision),
     () => api.update("token", { expiresAt: null, revision: token.revision }),
   ]) {
     await assert.rejects(operation, (error: unknown) => error instanceof RoolProblem && error.status === 403 && error.code === "forbidden");

@@ -10,7 +10,7 @@ test("token watches share loads, scope events, clear stale permissions and unsub
   let loads = 0;
   let subscriptions = 0;
   let failure: Error | undefined;
-  const tokens: ApiToken[] = [{ id: "token", name: "CI", createdByUserId: null, createdAt: "now", lastUsedAt: null, expiresAt: null, grants: [], revision: "revision" }];
+  const tokens: ApiToken[] = [{ id: "token", name: "CI", createdByUserId: null, createdAt: "now", lastUsedAt: null, expiresAt: null, revoked: false, grants: [], revision: "revision" }];
   const api = new RoolAccountApi("account", {
     request: async () => new Response(null, { status: 204 }),
     requestJson: async <T>() => {
@@ -36,6 +36,13 @@ test("token watches share loads, scope events, clear stale permissions and unsub
   await tick();
   assert.equal(loads, 2);
   assert.equal(views.at(-1)?.tokens[0].expiresAt, tokens[0].expiresAt);
+  for (const revoked of [true, false]) {
+    tokens[0] = { ...tokens[0], revoked, revision: revoked ? "revoked" : "restored" };
+    listener!({ type: "api_tokens_changed", accountId: "account", timestamp: 2 });
+    await tick();
+    assert.equal(views.at(-1)?.tokens[0].revoked, revoked);
+    assert.equal(views.at(-1)?.tokens[0].revision, tokens[0].revision);
+  }
   failure = new Error("permissions lost");
   listener!({ type: "acl_changed", timestamp: 3 });
   await tick();

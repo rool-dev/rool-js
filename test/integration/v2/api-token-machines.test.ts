@@ -58,12 +58,14 @@ test("local machine operations enforce API token grants and guest identities", {
 
     await machine.files.delete(path);
     await assert.rejects(() => machine.files.read(path), { status: 404 });
-    await management.revoke(full.id);
+    await management.revoke(full.id, (await management.get(full.id)).revision);
     await assert.rejects(() => machine.get(), { status: 401 });
     await assert.rejects(() => machine.exec({ command: "true" }), { status: 401 });
-    console.log("file deletion and revoked-token rejection: OK");
+    await management.restore(full.id, (await management.get(full.id)).revision);
+    assert.equal((await machine.exec({ command: "id -u" })).stdout.trim(), identity.stdout.trim());
+    console.log("file deletion, revoked-token rejection and restored identity: OK");
   } finally {
-    for (const id of ids) await management.revoke(id);
+    for (const id of ids) await management.delete(id);
     await human.machine(created.id).delete();
     if (createdSibling && siblingId) await human.machine(siblingId).delete();
   }

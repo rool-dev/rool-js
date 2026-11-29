@@ -40,6 +40,7 @@ test("local grant discovery and cross-client token watcher", { timeout: 30_000 }
     const created = await writer.account(accountId).apiTokens.create({ name: "SDK local watch smoke", grants: [{ machineId: null, actions: ["account.read"] }], expiresAt });
     id = created.id;
     assert.equal(created.expiresAt, expiresAt);
+    assert.equal(created.revoked, false);
     await until(() => !!view?.tokens.some(token => token.id === id && token.expiresAt === expiresAt));
     await writer.account(accountId).apiTokens.rename(id, "SDK renamed");
     await until(() => !!view?.tokens.some(token => token.id === id && token.name === "SDK renamed"));
@@ -68,14 +69,31 @@ test("local grant discovery and cross-client token watcher", { timeout: 30_000 }
     await writer.account(accountId).apiTokens.update(id, { expiresAt, revision: neverExpires.revision });
     await until(() => !!view?.tokens.some(token => token.id === id && token.expiresAt === expiresAt));
     await tokenClient.account(accountId).get();
-    await writer.account(accountId).apiTokens.revoke(id);
+    const active = await account.apiTokens.get(id);
+    await writer.account(accountId).apiTokens.revoke(id, active.revision);
+    await until(() => !!view?.tokens.some(token => token.id === id && token.revoked));
+    await assert.rejects(() => tokenClient.account(accountId).get(), { status: 401 });
+    const revoked = await account.apiTokens.get(id);
+    assert.equal(revoked.revoked, true);
+    assert.deepEqual(revoked.grants, active.grants);
+    assert.notEqual(revoked.revision, active.revision);
+    assert((await account.apiTokens.list()).some(token => token.id === id && token.revoked));
+    await assert.rejects(() => writer.account(accountId).apiTokens.restore(id!, active.revision), { status: 409, code: "token_changed" });
+    await writer.account(accountId).apiTokens.restore(id, revoked.revision);
+    await until(() => !!view?.tokens.some(token => token.id === id && !token.revoked));
+    await tokenClient.account(accountId).get();
+    const reenabled = await account.apiTokens.get(id);
+    await writer.account(accountId).apiTokens.update(id, { revoked: true, grants: [], revision: reenabled.revision });
+    await until(() => !!view?.tokens.some(token => token.id === id && token.revoked && token.grants.length === 0));
+    await writer.account(accountId).apiTokens.delete(id);
     await until(() => !!view && !view.loading && !view.tokens.some(token => token.id === id));
+    await assert.rejects(() => account.apiTokens.get(id!), { status: 404 });
     for (const snapshot of snapshots) for (const token of snapshot.tokens) {
       assert(!("secret" in token));
       assert(!("token" in token));
     }
   } finally {
     stop();
-    if (id) await writer.account(accountId).apiTokens.revoke(id);
+    if (id) await writer.account(accountId).apiTokens.delete(id);
   }
 });
