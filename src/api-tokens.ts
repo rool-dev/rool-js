@@ -12,6 +12,8 @@ export interface ApiToken {
   createdByUserId: string | null;
   createdAt: string;
   lastUsedAt: string | null;
+  /** UTC ISO timestamp, or null for no expiry. Expired tokens remain manageable. */
+  expiresAt: string | null;
   grants: ApiTokenGrant[];
   revision: string;
 }
@@ -19,12 +21,17 @@ export interface ApiToken {
 export interface UpdateApiToken {
   name?: string;
   grants?: ApiTokenGrant[];
+  /** Future UTC ISO timestamp, null to remove expiry, or omitted to leave unchanged. */
+  expiresAt?: string | null;
+  /** Revision from the latest read, covering the name, grants and expiry. */
   revision: string;
 }
 
 export interface CreateApiToken {
   name: string;
   grants: ApiTokenGrant[];
+  /** Future UTC ISO timestamp. Omit or use null for no expiry. */
+  expiresAt?: string | null;
 }
 
 export interface CreatedApiToken extends ApiToken {
@@ -100,7 +107,7 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
     return this.patch(tokenId, input);
   }
 
-  private async patch(tokenId: string, input: { name?: string; grants?: ApiTokenGrant[]; revision?: string }): Promise<void> {
+  private async patch(tokenId: string, input: { name?: string; grants?: ApiTokenGrant[]; expiresAt?: string | null; revision?: string }): Promise<void> {
     await this.transport.request(this.tokenPath(tokenId), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

@@ -8,6 +8,7 @@ const token: ApiToken = {
   createdByUserId: null,
   createdAt: "2026-06-01T00:00:00.000Z",
   lastUsedAt: null,
+  expiresAt: null,
   revision: "revision",
   grants: [{ machineId: "machine", actions: ["machine.exec"] }],
 };
@@ -53,6 +54,54 @@ test("account API tokens use collection and item routes without caching secrets"
   assert.equal(calls.length, 6);
 });
 
+test("token expiry preserves timestamps, explicit null and omission", async () => {
+  const calls: { method: string; body: unknown }[] = [];
+  const expiresAt = "2099-06-01T00:00:00.000Z";
+  const expiring = { ...token, expiresAt };
+  const client = new RoolClient({
+    fetch: async (url, init) => {
+      const method = init?.method ?? "GET";
+      calls.push({ method, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (method === "PATCH") return new Response(null, { status: 204 });
+      if (method === "POST") {
+        const input = JSON.parse(String(init?.body));
+        return Response.json({ ...token, expiresAt: input.expiresAt ?? null, secret: "secret", token: "token.secret" }, { status: 201 });
+      }
+      return Response.json(String(url).endsWith("/api-tokens") ? { tokens: [expiring] } : expiring);
+    },
+  });
+  const api = client.account("account").apiTokens;
+  const input: CreateApiToken = { name: token.name, grants: token.grants };
+  for (const expiry of [{ expiresAt }, { expiresAt: null }, {}]) {
+    const created = await api.create({ ...input, ...expiry });
+    assert.equal(created.expiresAt, "expiresAt" in expiry ? expiry.expiresAt : null);
+    assert.deepEqual(calls.at(-1), { method: "POST", body: { ...input, ...expiry } });
+    const update = { name: "Updated", revision: token.revision, ...expiry };
+    assert.equal(await api.update(token.id, update), undefined);
+    assert.deepEqual(calls.at(-1), { method: "PATCH", body: update });
+  }
+  assert.equal(await api.update(token.id, { expiresAt, revision: token.revision }), undefined);
+  assert.deepEqual(calls.at(-1), { method: "PATCH", body: { expiresAt, revision: token.revision } });
+  assert.deepEqual(await api.get(token.id), expiring);
+  assert.deepEqual(await api.list(), [expiring]);
+});
+
+test("token expiry validation and revision conflicts preserve server problems", async () => {
+  for (const [status, code] of [[400, "invalid_token_expiry"], [409, "token_changed"]] as const) {
+    const client = new RoolClient({
+      fetch: async () => Response.json({
+        type: "about:blank", title: "Token rejected", status, code, detail: "Rejected",
+      }, { status }),
+    });
+    const api = client.account("account").apiTokens;
+    const operations = [() => api.update(token.id, { expiresAt: null, revision: token.revision })];
+    if (status === 400) operations.push(async () => { await api.create({ name: "CI", grants: [], expiresAt: "invalid" }); });
+    for (const operation of operations) {
+      await assert.rejects(operation, (error: unknown) => error instanceof RoolProblem && error.status === status && error.code === code);
+    }
+  }
+});
+
 test("token management preserves server problems on every operation", async () => {
   const client = new RoolClient({
     fetch: async () => Response.json({
@@ -65,6 +114,7 @@ test("token management preserves server problems on every operation", async () =
     () => api.list(), () => api.get("token"),
     () => api.create({ name: "CI", grants: [] }),
     () => api.rename("token", "CI"), () => api.revoke("token"),
+    () => api.update("token", { expiresAt: null, revision: token.revision }),
   ]) {
     await assert.rejects(operation, (error: unknown) => error instanceof RoolProblem && error.status === 403 && error.code === "forbidden");
   }
