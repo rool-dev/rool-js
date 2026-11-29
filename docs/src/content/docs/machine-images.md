@@ -2,7 +2,7 @@
 title: Machine images
 ---
 
-A machine image decides the system a machine runs: its installed software and system files, not its data. It is a recipe of shell steps run as root over the stock Rool system, with files put over the result, kept as numbered revisions. Machine images belong to an account, and a machine follows the default revision of the one it runs.
+A machine image decides the system a machine runs: its installed software and system files, not its data. It is files put over the stock Rool system and a recipe of shell steps then run on it as root, kept as numbered revisions. Machine images belong to an account, and a machine follows the default revision of the one it runs.
 
 Revisions are made on a machine: a machine image is checked out as a tree of steps and files in a folder of the machine's drive, changed by its agent or by hand, and a save there builds the tree into a revision. The SDK lists and administers machine images, moves machines between them, and works with the Rool Hub.
 

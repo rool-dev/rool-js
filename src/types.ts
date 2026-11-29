@@ -739,8 +739,8 @@ export interface MachineImageRevisionSummary {
   review: { state: MachineImageReviewState; note: string | null } | null;
 }
 
-/** A machine image of an account: a recipe of steps over the stock system
- *  and files over those, kept as numbered revisions. */
+/** A machine image of an account: files over the stock system and a recipe
+ *  of steps run on that, kept as numbered revisions. */
 export interface MachineImage extends MachineImageSettings {
   id: string;
   /** The revision machines follow. */
