@@ -34,7 +34,7 @@ The optional `client` configuration identifies your app and version in requests.
 
 ## Users and accounts
 
-The signed-in person is a user. What pays, and on which plan, is an account. Every user has a home account, one of the accounts they are a member of: the one created when they signed up, until they choose another with `account(id).makeHome()`. An account with no subscription is on Standard while it is someone's home. An account's `name` is null until someone names it; show an unnamed one by its `ownerName`, the admin who has been on it longest. An account holds two balances: credits (`balanceCredits`, 1,000 to the dollar), which pay for AI, and dollars (`balanceUsd`), which pay machine rent and refill the credits when they run low.
+The signed-in person is a user. What pays, and on which plan, is an account. Every user has a home account, one of the accounts they are a member of: the one created when they signed up, until they choose another with `account(id).makeHome()`. An account with no subscription is on Standard while it is someone's home. An account's `name` is null until it first invites someone: `invites.create()` then names it after the inviter, as in "Anna's team", unless `rename()` gave it a name before. So an account with no name has one member, the user, and is theirs alone. An account holds two balances: credits (`balanceCredits`, 1,000 to the dollar), which pay for AI, and dollars (`balanceUsd`), which pay machine rent and refill the credits when they run low.
 
 ### Load user and account state
 

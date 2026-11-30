@@ -22,11 +22,10 @@ export interface RoolUser {
 /** An account the user is a member of: what pays, and on which plan. */
 export interface RoolAccount {
   id: string;
-  /** The name someone gave the account; null for one without, which shows as its owner. */
+  /** Null until the account first invites someone, when it is named after the
+   *  inviter unless it has a name already. So an account with no name has one
+   *  member: the user. */
   name: string | null;
-  /** Whose account it is: the admin who has been on it longest, by their
-   *  name, or by the start of their email when they have set none. */
-  ownerName: string;
   /** Whether this is the user's home, which they choose with `makeHome`. */
   home: boolean;
   role: "admin" | "member";
