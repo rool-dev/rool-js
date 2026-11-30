@@ -266,6 +266,8 @@ export interface MachineSummary {
   payingAccountId: string;
   /** The hardware it boots with: its own type when rented, its plan's when free. */
   machineType: string;
+  /** Whether it pays rent; a free machine is one of its account's plan. */
+  rented: boolean;
   size: number;
   createdAt: string;
   updatedAt: string;
@@ -491,8 +493,10 @@ export interface AccountMachine {
   /** The admin's own role on it; null when they are not a member. */
   role: MachineRole | null;
   memberCount: number;
-  /** The hardware it boots with; its rent is in `getPlans().machineTypes`. */
+  /** The hardware it boots with; a rented one's rent is in `getPlans().machineTypes`. */
   machineType: string;
+  /** Whether it pays rent; a free machine is one of its account's plan. */
+  rented: boolean;
   createdAt: string;
   updatedAt: string;
   state: MachineLifecycleState;
