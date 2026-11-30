@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   assert.equal(files.isWatching, true);
   assert.deepEqual(
     files.tree.list().map((entry) => entry.path),
-    ["/rool-drive", "/space"],
+    ["/home", "/rool-drive", "/space"],
   );
 
   console.log("Reconciling the complete tree after token invalidation...");

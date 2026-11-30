@@ -2,10 +2,11 @@
 title: Files
 ---
 
-Every machine exposes the same files to the SDK, agents, and programs running inside the VM. Paths use one of two roots:
+`MachineFilePath` is an absolute machine path. The SDK validates path syntax; the server decides which paths are exposed and accessible. The API currently exposes these roots:
 
 - `/rool-drive` is the normal document and file tree. It allows nested folders and arbitrary file contents.
 - `/space` holds [structured data](/structured-data/). Its collection, schema, and JSON record layout is enforced, so prefer the structured APIs when working there.
+- `/home` holds per-identity home folders. Listing it returns the homes your execution identity can read; other users' private homes are omitted. Homes retain their Unix ownership and permissions.
 
 ## Read and change files
 
@@ -25,9 +26,15 @@ await machine.files.write("/rool-drive/plan.md", nextPlan, {
 
 The write fails if the file changed after `stat()`. `ifNoneMatch: "*"` provides the corresponding create-only write. Reads also support byte ranges and cache preconditions. With `noFollow: true`, a `read()` or a `readMultiple()` path fails as not found when any part of the path is a symbolic link, so a path checked to lie inside a folder cannot read anything outside it. For batches, `readMultiple()` and `deleteMultiple()` keep a separate result for each path.
 
+## Home files and caches
+
+Discover accessible homes with `await machine.files.list("/home")`, then list, read or delete their contents through the same file methods. Recursive home listings and the watched tree include hidden directories such as `.cache` and `.local`.
+
+`/home` itself is read-only. Home directories cannot be created, deleted, moved or overwritten through DAV; their contents can be changed with the usual file and machine permissions.
+
 ## Connect an external WebDAV client
 
-Use `machine.webdavCredentials` to connect a file manager or another WebDAV app to the machine's hostname URL. This endpoint exposes `/rool-drive` at `/`, not `/space`.
+Use `machine.webdavCredentials` to connect a file manager or another WebDAV app to the machine's hostname URL. This endpoint exposes `/rool-drive` at `/`, not `/space` or `/home`.
 
 ```typescript
 const credential = await machine.webdavCredentials.create({ name: "My laptop" });
@@ -37,7 +44,7 @@ const credential = await machine.webdavCredentials.create({ name: "My laptop" })
 
 The password is returned only by `create()` and cannot be retrieved later. Keep it out of logs. `list()` returns active credential metadata without passwords; `revoke(credential.id)` disconnects that credential.
 
-These credentials do not authenticate SDK or API requests. `machine.files` uses your existing sign-in through `/v2/machines/:id/dav`, where both `/rool-drive` and `/space` are available.
+These credentials do not authenticate SDK or API requests. `machine.files` uses your existing sign-in through `/v2/machines/:id/dav`, where `/rool-drive`, `/space` and `/home` are available.
 
 Creating or using a credential requires owner, admin, or editor access. Credentials belong to the member who creates them. Owners and admins can list and revoke everyone's credentials; other members can only list and revoke their own.
 

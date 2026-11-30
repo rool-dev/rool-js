@@ -1,7 +1,7 @@
 import { RoolAuthUnavailableError } from "./auth-base.js";
 
-export type MachineFilePath =
-  "/space" | `/space/${string}` | "/rool-drive" | `/rool-drive/${string}`;
+/* Absolute machine path. */
+export type MachineFilePath = `/${string}`;
 export type MachineFileRange =
   { start: number; end?: number } | { suffixLength: number };
 
@@ -26,10 +26,10 @@ interface MachineFileInfoBase {
 
 export type MachineFileInfo =
   | (MachineFileInfoBase & {
-      kind: "file";
-      size: number;
-      contentType: string;
-    })
+    kind: "file";
+    size: number;
+    contentType: string;
+  })
   | (MachineFileInfoBase & { kind: "directory" });
 
 export interface MachineFileCapabilities {
@@ -68,19 +68,19 @@ export interface MachineFileReadMultipleOptions {
 
 export type MachineFileReadResult =
   | {
-      ok: true;
-      path: MachineFilePath;
-      status: 200;
-      etag: string;
-      contentType: string;
-      size: number;
-      body: Uint8Array;
-    }
+    ok: true;
+    path: MachineFilePath;
+    status: 200;
+    etag: string;
+    contentType: string;
+    size: number;
+    body: Uint8Array;
+  }
   | {
-      ok: false;
-      path: MachineFilePath;
-      status: number;
-    };
+    ok: false;
+    path: MachineFilePath;
+    status: number;
+  };
 
 export interface MachineFileUploadProgress {
   transferredBytes: number;
@@ -322,14 +322,11 @@ class SyncedMachineFileTree implements MachineFileTree {
     path?: MachineFilePath,
     options: MachineFileTreeListOptions = {},
   ): MachineFileInfo[] {
+    const directory = path ?? "/";
+    const prefix = directory === "/" ? "/" : `${directory}/`;
     const entries = [...this.entries.values()].filter((entry) => {
-      if (!path) {
-        return options.recursive || parentPath(entry.path) === undefined;
-      }
-      if (entry.path === path || !entry.path.startsWith(`${path}/`)) {
-        return false;
-      }
-      return options.recursive || parentPath(entry.path) === path;
+      if (entry.path === directory || !entry.path.startsWith(prefix)) return false;
+      return options.recursive || parentPath(entry.path) === directory;
     });
     return entries
       .sort((left, right) => left.path.localeCompare(right.path))
@@ -398,13 +395,21 @@ class SyncedMachineFiles implements MachineFiles {
   private startingWatch: Promise<void> | null = null;
   private syncToken: string | null = null;
   private currentSyncError: unknown = null;
+  private readonly request: FileRequest;
 
   constructor(
     private readonly machineId: string,
-    private readonly request: FileRequest,
+    request: FileRequest,
   ) {
     if (!machineId) throw new Error("machineId is required");
     this.tree = this.syncedTree;
+    this.request = (path, init, onUploadProgress) => {
+      if (path !== this.href()) return request(path, init, onUploadProgress);
+      // TODO: Remove this compatibility preference once the backend no longer needs it.
+      const headers = new Headers(init?.headers);
+      headers.set("Prefer", [headers.get("Prefer"), "rool-include-home"].filter(Boolean).join(", "));
+      return request(path, { ...init, headers }, onUploadProgress);
+    };
   }
 
   get isWatching(): boolean {
@@ -442,7 +447,7 @@ class SyncedMachineFiles implements MachineFiles {
 
   href(path?: MachineFilePath): string {
     const prefix = `/v2/machines/${encodeURIComponent(this.machineId)}/dav`;
-    if (!path) return prefix;
+    if (path === undefined || path === "/") return prefix;
     return `${prefix}/${encodeFilePath(path)}`;
   }
 
@@ -544,9 +549,7 @@ class SyncedMachineFiles implements MachineFiles {
   ): Promise<MachineFileInfo[]> {
     const depth = options.recursive ? "infinity" : "1";
     const entries = await this.propfind(path, depth, options.signal);
-    return path
-      ? entries.filter((candidate) => candidate.path !== path)
-      : entries;
+    return entries.filter((candidate) => candidate.path !== (path ?? "/"));
   }
 
   async write(
@@ -794,11 +797,8 @@ export function createMachineFiles(
 }
 
 function encodeFilePath(path: MachineFilePath): string {
-  const isSpacePath = path === "/space" || path.startsWith("/space/");
-  const isDrivePath = path === "/rool-drive" || path.startsWith("/rool-drive/");
-  if (!isSpacePath && !isDrivePath) {
-    throw new Error("Machine file paths must be under /space or /rool-drive");
-  }
+  if (!path.startsWith("/")) throw new Error("Machine file paths must be absolute");
+  if (path === "/") return "";
   const segments = path.slice(1).split("/");
   for (const segment of segments) {
     if (
@@ -1174,12 +1174,9 @@ function machinePathFromHref(
   }
 
   const pathParts = parts.slice(4);
-  if (pathParts.length === 0) return null;
-  if (pathParts[0] !== "space" && pathParts[0] !== "rool-drive") {
-    throw new Error(`PROPFIND returned an unsupported machine path: ${href}`);
-  }
+  if (pathParts.length === 0) return "/";
   for (const part of pathParts) {
-    if (!part || part === "." || part === ".." || part.includes("/")) {
+    if (!part || part === "." || part === ".." || part.includes("/") || part.includes("\0")) {
       throw new Error(`PROPFIND returned an invalid machine path: ${href}`);
     }
   }
@@ -1277,7 +1274,7 @@ function sameFileInfo(
     current.access.currentUser.read !== next.access.currentUser.read ||
     current.access.currentUser.write !== next.access.currentUser.write ||
     current.access.readableBy.join("\0") !==
-      next.access.readableBy.join("\0") ||
+    next.access.readableBy.join("\0") ||
     current.access.writableBy.join("\0") !== next.access.writableBy.join("\0")
   ) {
     return false;
@@ -1288,7 +1285,8 @@ function sameFileInfo(
 
 function parentPath(path: MachineFilePath): MachineFilePath | undefined {
   const separator = path.lastIndexOf("/");
-  if (separator === 0) return undefined;
+  if (path === "/") return undefined;
+  if (separator === 0) return "/";
   return path.slice(0, separator) as MachineFilePath;
 }
 

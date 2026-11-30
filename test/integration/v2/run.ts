@@ -17,6 +17,7 @@ const smokeTests = [
     file: "member-invite-routes.test.ts",
   },
   { name: "machine file routes", file: "machine-file-routes.test.ts" },
+  { name: "machine home routes", file: "machine-home-routes.test.ts" },
   {
     name: "machine storage usage",
     file: "machine-storage-routes.test.ts",

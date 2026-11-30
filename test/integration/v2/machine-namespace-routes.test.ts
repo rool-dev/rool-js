@@ -30,6 +30,7 @@ async function main(): Promise<void> {
     [
       ["/rool-drive", "directory"],
       ["/space", "directory"],
+      ["/home", "directory"],
     ],
   );
 
