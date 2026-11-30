@@ -113,8 +113,9 @@ export class RoolAccountApi {
   }
 
   /** A Stripe Checkout URL where an admin adds whole dollars to the
-   *  account's dollar balance, from 10 to 1000, tax on top. Paying saves the
-   *  card for auto-recharge. The amount is dollars, not the id of a consumer
+   *  account's dollar balance, from 5 to 1000, tax on top. Paying saves the
+   *  card for auto-recharge, except where Stripe sells as merchant of
+   *  record. The amount is dollars, not the id of a consumer
    *  credit pack from `PlanCatalog.topUps`. */
   async topUp(amountUsd: number): Promise<string> {
     const { url } = await this.transport.requestJson<{ url: string }>(
@@ -144,6 +145,16 @@ export class RoolAccountApi {
   async stopAutoRecharge(): Promise<void> {
     await this.transport.request(`${this.path}/auto-recharge`, {
       method: "DELETE",
+    });
+  }
+
+  /** Set, as an admin, the most the account's dollars may refill its credits
+   *  by in any 24 hours: null for no limit, 0 for no refilling. */
+  setFillLimit(dailyLimitUsd: number | null): Promise<RoolAccount> {
+    return this.transport.requestJson(`${this.path}/fill-limit`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dailyLimitUsd }),
     });
   }
 

@@ -38,6 +38,9 @@ export interface RoolAccount {
   balanceUsd: number;
   /** The credit balance, which pays for AI, in credits: 1,000 are a dollar. */
   balanceCredits: number;
+  /** The most the dollars may refill the credits by in any 24 hours; null
+   *  for no limit, 0 for no refilling. */
+  fillDailyLimitUsd: number | null;
   subscription: AccountSubscription | null;
   /** Automatic top-up: when the dollar balance is below the threshold, the
    *  saved card buys the amount, in dollars. Null when off. */
