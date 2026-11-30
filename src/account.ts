@@ -24,16 +24,16 @@ export interface AccountMembersApi {
   setDailyLimit(userId: string, usd: number | null): Promise<number | null>;
   /** An admin removing someone, or a member leaving with their own user id.
    *  The member leaves every machine of the account; machines they own there
-   *  need another owner first. No one leaves their home account. */
+   *  need another owner first. Someone leaving their home gets another. */
   remove(userId: string): Promise<void>;
 }
 
 export interface AccountInvitesApi {
   list(): Promise<AccountInvite[]>;
-  /** Only teams take invites. */
+  /** Admins only, on any account. */
   create(invite: CreateAccountInvite): Promise<CreatedAccountInvite>;
   revoke(inviteId: string): Promise<void>;
-  /** Put an open invite's taker on a machine of the team, or change the role. */
+  /** Put an open invite's taker on a machine of the account, or change the role. */
   setMachine(
     inviteId: string,
     machineId: string,
@@ -65,8 +65,15 @@ export class RoolAccountApi {
     return this.transport.requestJson(this.path);
   }
 
-  /** Standard with its start credits on a home account whose plan is `none`;
-   *  `personal_plan_exists` otherwise, `not_home_account` off the home account. */
+  /** Make this account their home, for a signed-in person on its roster
+   *  (`account_not_found` otherwise). An account with no subscription is on
+   *  Standard while it is someone's home. */
+  makeHome(): Promise<RoolAccount> {
+    return this.transport.requestJson(`${this.path}/home`, { method: "PUT" });
+  }
+
+  /** @deprecated Signing up through an invite no longer leaves a home account
+   *  on plan `none`, the only plan this works on. */
   startPersonalPlan(): Promise<RoolAccount> {
     return this.transport.requestJson(`${this.path}/personal-plan`, {
       method: "POST",
@@ -98,17 +105,17 @@ export class RoolAccountApi {
     });
   }
 
-  /** Delete a team, as one of its admins. Refused while it pays for any
-   *  machines; its roster, invites and history go with it, and its balance is
-   *  forfeit. A home account goes only with its user. */
+  /** Delete the account, as one of its admins. Refused while it has machines
+   *  or a running subscription; its roster, invites and history go with it,
+   *  and its balances are forfeit. Users who had it as home get another. */
   async delete(): Promise<void> {
     await this.transport.request(this.path, { method: "DELETE" });
   }
 
-  /** A Stripe Checkout URL where an admin adds whole dollars to a team's
-   *  balance, from 10 to 1000, tax on top. Paying saves the card for
-   *  auto-recharge. The amount is dollars, not the id of a consumer credit
-   *  pack from `PlanCatalog.topUps`. */
+  /** A Stripe Checkout URL where an admin adds whole dollars to the
+   *  account's dollar balance, from 10 to 1000, tax on top. Paying saves the
+   *  card for auto-recharge. The amount is dollars, not the id of a consumer
+   *  credit pack from `PlanCatalog.topUps`. */
   async topUp(amountUsd: number): Promise<string> {
     const { url } = await this.transport.requestJson<{ url: string }>(
       `${this.path}/top-ups`,
@@ -121,7 +128,7 @@ export class RoolAccountApi {
     return url;
   }
 
-  /** Turn a team's auto-recharge on, or change it, as an admin. It charges
+  /** Turn the account's auto-recharge on, or change it, as an admin. It charges
    *  the card of the last top-up (`no_saved_card` before there is one). */
   setAutoRecharge({
     thresholdUsd,

@@ -84,3 +84,16 @@ test("checkpoints.restore returns the new checkpoint and the replaced one", asyn
   const client = clientAnswering({ method: "POST", path: "/v2/machines/m1/checkpoints/s1_a/restore" }, () => json(restore, 201));
   assert.deepEqual(await client.machine("m1").checkpoints.restore("s1_a"), restore);
 });
+
+test("setType sends null to make a rented machine free", async () => {
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/machines/m1/type");
+      assert.equal(init?.method, "PUT");
+      assert.deepEqual(JSON.parse(init?.body as string), { type: null });
+      return new Response(null, { status: 204 });
+    },
+  });
+  assert.equal(await client.machine("m1").setType(null), undefined);
+});

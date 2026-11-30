@@ -139,7 +139,7 @@ export class RoolClient {
     return this.requestJson(`/v2/accounts/${encodeURIComponent(accountId)}`);
   }
 
-  /** Start a team: a new account on the Team plan, with the user as its admin. */
+  /** Start a team: a new account with no plan, with the user as its admin. */
   createTeam(name: string): Promise<RoolAccount> {
     return this.requestJson("/v2/accounts", {
       method: "POST",

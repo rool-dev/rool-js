@@ -329,10 +329,13 @@ export class RoolMachine {
     });
   }
 
-  /** Change a team machine's type, as an admin of its paying account.
-   *  It boots with the new type next time; a running machine is stopped.
-   *  Returns a summary for machine members, or nothing for non-member admins. */
-  async setType(type: string): Promise<MachineSummary | void> {
+  /** Rent the machine at a type, or with null make it one of its plan's free
+   *  machines, as an admin of its account. Null fails with
+   *  `machine_limit_exceeded` when the plan has no free machine left, and
+   *  with `invalid_machine_type` on an account with no plan. It boots that
+   *  way next time; a running machine is stopped. Returns a summary for
+   *  machine members, or nothing for non-member admins. */
+  async setType(type: string | null): Promise<MachineSummary | void> {
     const response = await this.transport.request(`${this.path}/type`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },

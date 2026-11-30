@@ -1,4 +1,4 @@
-/** The known plans, and any the server adds later; `none` is a home account before `startPersonalPlan`. */
+/** The known plans, and any the server adds later. An account with no plan has `team` today; treat `none` the same, the name it will get. */
 export type RoolPlan =
   "none" | "standard" | "plus" | "pro" | "team" | (string & {});
 export type ClientCompatibility = "ok" | "unsupported";
@@ -22,27 +22,28 @@ export interface RoolUser {
 /** An account the user is a member of: what pays, and on which plan. */
 export interface RoolAccount {
   id: string;
-  /** A team's name; null for a home account without one. */
+  /** The account's name; null for one without, which shows as its user. */
   name: string | null;
-  /** The user's own account, created when they signed up. */
+  /** Whether this is the user's home, which they choose with `makeHome`. */
   home: boolean;
   role: "admin" | "member";
   /** The most the user may spend on the account in any 24 hours; null for no cap. */
   dailyLimitUsd: number | null;
-  /** The user's charges on the account in the last 24 hours; 0 on a home account. */
+  /** The user's charges on the account in the last 24 hours; 0 on an account with one member. */
   spentUsd: number;
   plan: RoolPlan;
+  /** The dollar balance, which pays rent and refills the credits when they run low. */
   balanceUsd: number;
-  /** The balance in credits, the unit Rool.app shows. */
+  /** The credit balance, which pays for AI, in credits: 1,000 are a dollar. */
   balanceCredits: number;
   subscription: AccountSubscription | null;
-  /** A team's automatic top-up: below the threshold, the saved card buys the
-   *  amount, in dollars. Null when off. */
+  /** Automatic top-up: when the dollar balance is below the threshold, the
+   *  saved card buys the amount, in dollars. Null when off. */
   autoRecharge: AutoRecharge | null;
-  /** Whether a team has a card saved by a top-up, which auto-recharge needs. */
+  /** Whether a top-up has saved a card, which auto-recharge needs. */
   savedCard: boolean;
-  /** When a team's debt shut its machines; null while they may run. A top-up
-   *  that pays the debt opens it again. */
+  /** When rent debt shut the account's machines; null while they may run. A
+   *  top-up that pays the debt opens it again. */
   shutAt: string | null;
   /** End of a granted (not bought) plan, past or present; null if never granted. */
   compedUntil: string | null;
@@ -191,8 +192,7 @@ export interface TopUpDefinition extends Offer {
   credits: number;
 }
 
-/** A type a team machine may have, with its rent in dollars, the currency of
- *  a team's balance. */
+/** A type a rented machine may have, with its rent in dollars. */
 export interface MachineTypeDefinition {
   type: string;
   memoryMib: number;
@@ -259,7 +259,7 @@ export interface MachineSummary {
   /** The account that pays for the user's work on it: the machine's account
    *  when they are on its roster, their home account otherwise. */
   payingAccountId: string;
-  /** The hardware it boots with: its own type on a team, its plan's elsewhere. */
+  /** The hardware it boots with: its own type when rented, its plan's when free. */
   machineType: string;
   size: number;
   createdAt: string;
@@ -293,8 +293,9 @@ export interface MachineSettings {
 }
 
 export interface MachineCreation extends MachineSettings {
-  /** A team machine's type, from `PlanCatalog.machineTypes`; required on a
-   *  team, refused elsewhere. A copy on a team defaults to the original's. */
+  /** A type from `PlanCatalog.machineTypes` rents the machine; without one it
+   *  takes one of the plan's free machines. Required on an account with no
+   *  plan, where a copy defaults to the original's. */
   type?: string | null;
   /** An account the user is on the roster of; by default their home account
    *  (a duplicate goes where its original's work is paid from). */
