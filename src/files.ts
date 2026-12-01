@@ -55,10 +55,14 @@ export interface MachineFileReadOptions {
   ifModifiedSince?: string;
   ifUnmodifiedSince?: string;
   ifRange?: string;
+  /** Fail with "not found" when any part of the path is a symbolic link. */
+  noFollow?: boolean;
   signal?: AbortSignal;
 }
 
 export interface MachineFileReadMultipleOptions {
+  /** Report a path as not found when any part of it is a symbolic link. */
+  noFollow?: boolean;
   signal?: AbortSignal;
 }
 
@@ -491,6 +495,7 @@ class SyncedMachineFiles implements MachineFiles {
     const headers = conditionHeaders(options);
     if (options.range) headers.set("Range", rangeHeader(options.range));
     if (options.ifRange) headers.set("If-Range", options.ifRange);
+    if (options.noFollow) headers.set("Rool-No-Follow", "1");
     const response = await this.request(this.href(path), {
       method: "GET",
       headers,
@@ -507,7 +512,10 @@ class SyncedMachineFiles implements MachineFiles {
     if (paths.length === 0) return [];
     const response = await this.request(this.href(), {
       method: "REPORT",
-      headers: { "Content-Type": "application/xml; charset=utf-8" },
+      headers: {
+        "Content-Type": "application/xml; charset=utf-8",
+        ...(options.noFollow ? { "Rool-No-Follow": "1" } : {}),
+      },
       body: readMultipleBody(paths.map((path) => this.href(path))),
       signal: options.signal,
     });

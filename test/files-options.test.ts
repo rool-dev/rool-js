@@ -56,3 +56,19 @@ test("file options reject an invalid upload limit", async () => {
     /OPTIONS returned invalid Rool-Max-Upload-Bytes: many/,
   );
 });
+
+test("a no-follow read sends Rool-No-Follow", async () => {
+  const sent: Array<string | null> = [];
+  const client = new RoolClient({
+    fetch: async (_input, init) => {
+      sent.push(new Headers(init?.headers).get("Rool-No-Follow"));
+      return new Response("page", { status: 200 });
+    },
+  });
+  const files = client.machine("machine").files;
+
+  await files.read("/rool-drive/app/index.html", { noFollow: true });
+  await files.read("/rool-drive/app/index.html");
+  await files.readMultiple(["/rool-drive/app/index.html"], { noFollow: true }).catch(() => undefined);
+  assert.deepEqual(sent, ["1", null, "1"]);
+});

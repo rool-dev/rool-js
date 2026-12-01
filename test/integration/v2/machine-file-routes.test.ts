@@ -214,6 +214,26 @@ async function main(): Promise<void> {
   await expectFileError(() => files.write(missingParent, "no parent"), 409);
   await files.write(missingParent, "with parent", { createParents: true });
 
+  console.log("Refusing no-follow reads through symbolic links...");
+  const linkFolder = `/rool-drive/links-${Date.now()}`;
+  const linkSetup = await client.machine(machine.id).exec({
+    command: [
+      `mkdir -p '${linkFolder}/app'`,
+      `printf private > '${linkFolder}/private.txt'`,
+      `printf page > '${linkFolder}/app/page.html'`,
+      `ln -s ../private.txt '${linkFolder}/app/out.txt'`,
+      `ln -s .. '${linkFolder}/app/up'`,
+      `ln -s page.html '${linkFolder}/app/inside.html'`,
+    ].join(" && "),
+  });
+  assert.equal(linkSetup.exitCode, 0, linkSetup.stderr || linkSetup.stdout);
+  const linked = (name: string) => `${linkFolder}/app/${name}` as MachineFilePath;
+  assert.equal(await (await files.read(linked("page.html"), { noFollow: true })).text(), "page");
+  for (const name of ["out.txt", "up/private.txt", "inside.html"]) {
+    await expectFileError(() => files.read(linked(name), { noFollow: true }), 404);
+  }
+  assert.equal(await (await files.read(linked("out.txt"))).text(), "private");
+
   console.log("\n✅ SDK known-path machine file smoke tests passed.");
 }
 

@@ -23,7 +23,7 @@ await machine.files.write("/rool-drive/plan.md", nextPlan, {
 });
 ```
 
-The write fails if the file changed after `stat()`. `ifNoneMatch: "*"` provides the corresponding create-only write. Reads also support byte ranges and cache preconditions. For batches, `readMultiple()` and `deleteMultiple()` keep a separate result for each path.
+The write fails if the file changed after `stat()`. `ifNoneMatch: "*"` provides the corresponding create-only write. Reads also support byte ranges and cache preconditions. With `noFollow: true`, a read fails as not found when any part of the path is a symbolic link, so a path checked to lie inside a folder cannot read anything outside it. For batches, `readMultiple()` and `deleteMultiple()` keep a separate result for each path.
 
 ## Connect an external WebDAV client
 

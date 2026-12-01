@@ -156,6 +156,8 @@ An account's admins buy its dollar balance by card. `topUp(amountUsd)` returns a
 
 When the credits fall below `getPricing().dollars.fill.belowCredits`, they are refilled from the dollar balance, up to the plan's cap and by at most `fill.maxUsd` dollars at a time. `setFillLimit(dailyLimitUsd)` sets the most this may move in any 24 hours: `null` for no limit, `0` for no refilling. The account's `fillDailyLimitUsd` shows it.
 
+`fill(usd)` moves dollars to the credits by hand, which is the only way to refill them while the limit is `0`. It takes any amount the dollar balance covers, may raise the credits past the plan's cap, and does not count toward the daily limit. An amount of zero or less, or above the dollar balance, fails with `invalid_fill_amount`. Credits do not convert back to dollars, and the hourly refill waits while the credits are above the cap.
+
 AI stops when the credits are spent and no dollars are left to refill them.
 
 ### Machines and rent
