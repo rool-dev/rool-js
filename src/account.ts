@@ -113,10 +113,9 @@ export class RoolAccountApi {
   }
 
   /** A Stripe Checkout URL where an admin adds whole dollars to the
-   *  account's dollar balance, from 5 to 1000, tax on top. Paying saves the
-   *  card for auto-recharge, except where Stripe sells as merchant of
-   *  record. The amount is dollars, not the id of a consumer
-   *  credit pack from `PlanCatalog.topUps`. */
+   *  account's dollar balance, in the range of `Pricing.dollars.topUp`, tax
+   *  on top. Paying saves the card for auto-recharge, except where Stripe
+   *  sells as merchant of record. */
   async topUp(amountUsd: number): Promise<string> {
     const { url } = await this.transport.requestJson<{ url: string }>(
       `${this.path}/top-ups`,

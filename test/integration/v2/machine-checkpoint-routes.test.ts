@@ -16,7 +16,6 @@ import { expectProblem } from "./assertions.js";
 import {
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
   waitForFileTree,
 } from "./harness.js";
@@ -46,8 +45,6 @@ async function readText(
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK checkpoint restore ${Date.now()}`,
@@ -112,10 +109,7 @@ async function main(): Promise<void> {
   const thirdWrite = await files.write(path, "third version", {
     contentType: "text/plain",
   });
-  await waitForFileTree(
-    files,
-    () => files.tree.etag(path) === thirdWrite.etag,
-  );
+  await waitForFileTree(files, () => files.tree.etag(path) === thirdWrite.etag);
   const backToFirst = await machine.checkpoints.restore(first.id);
   await waitForFileTree(files, () => files.tree.etag(path) === firstWrite.etag);
   const listed = new Set(
@@ -127,10 +121,7 @@ async function main(): Promise<void> {
   const thirdId = backToFirst.replacedCheckpointId;
   assert(thirdId);
   await machine.checkpoints.restore(thirdId);
-  await waitForFileTree(
-    files,
-    () => files.tree.etag(path) === thirdWrite.etag,
-  );
+  await waitForFileTree(files, () => files.tree.etag(path) === thirdWrite.etag);
   assert.equal(await readText(files, path), "third version");
 
   await expectProblem(

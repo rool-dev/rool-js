@@ -7,19 +7,15 @@ import type {
   MachineFilePath,
   MachineFileTreeChange,
 } from "../../../src/index.js";
-import { createTestAuth } from "./auth.js";
 import {
-  API_URL,
-  createProxiedFetch,
+  createCheckedFetch,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
   waitForFileTree,
 } from "./harness.js";
 
-const auth = createTestAuth(API_URL, "primary");
-const proxiedFetch = createProxiedFetch();
+const checkedFetch = createCheckedFetch();
 let beforeInvalidIncrementalSync: (() => Promise<void>) | null = null;
 let initialSyncRequests = 0;
 
@@ -44,48 +40,18 @@ const syncFetch: typeof fetch = async (input, init) => {
     );
   }
 
-  return proxiedFetch(input, { ...init, body });
+  return checkedFetch(input, { ...init, body });
 };
 
 const client = createTestClient("primary", syncFetch);
 const machineCleanup = new MachineCleanup(client);
 
 async function runGuest(machineId: string, command: string): Promise<void> {
-  const response = await fetch(`${API_URL}/graphql`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${await auth.getAccessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      query: `mutation SyncGuestWrite($machineId: String!, $command: String!) {
-        spaceExec(spaceId: $machineId, command: $command) {
-          stdout
-          stderr
-          exitCode
-        }
-      }`,
-      variables: { machineId, command },
-    }),
-  });
-  const body = (await response.json()) as {
-    data?: {
-      spaceExec: { stdout: string; stderr: string; exitCode: number };
-    };
-    errors?: { message: string }[];
-  };
-  assert.equal(response.status, 200);
-  assert.equal(body.errors, undefined, body.errors?.[0]?.message);
-  assert.equal(
-    body.data?.spaceExec.exitCode,
-    0,
-    body.data?.spaceExec.stderr || body.data?.spaceExec.stdout,
-  );
+  const result = await client.machine(machineId).exec({ command });
+  assert.equal(result.exitCode, 0, result.stderr || result.stdout);
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK reactive synchronization ${Date.now()}`,

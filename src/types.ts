@@ -142,13 +142,7 @@ export interface Price {
   currency: string;
 }
 
-/** How the caller buys, decided by the server from their platform, country
- *  and any Stripe subscription they have: on the web in a currency, or
- *  through the App Store.
- *  Prices show either way; `forSale` says whether the caller may buy here, so
- *  a buy button becomes "not available in your country" where it is false,
- *  and `teams` whether they may start and fund a team (`team_not_available`).
- *  Treat a kind you don't know as not for sale. */
+/** @deprecated Use `PricingMarket`, from `getPricing()`. */
 export type Market =
   | { kind: "stripe"; currency: string; forSale: boolean; teams: boolean }
   | { kind: "apple"; forSale: boolean; teams: boolean };
@@ -160,8 +154,7 @@ export interface Offer {
   appleProductId: string | null;
 }
 
-/** A plan as the server sells and enforces it. `id` matches `RoolAccount.plan`;
- *  plans are added without an SDK release, so it is an open string. */
+/** @deprecated Use `PricedPlan`, from `getPricing()`. */
 export interface PlanDefinition {
   id: string;
   /** Server-written; render it as-is. */
@@ -191,13 +184,13 @@ export interface PlanDefinition {
   machineImages: boolean;
 }
 
-/** A top-up in the caller's market. */
+/** @deprecated The credit pack is no longer sold; dollars are, see `Pricing.dollars`. */
 export interface TopUpDefinition extends Offer {
   id: string;
   credits: number;
 }
 
-/** A type a rented machine may have, with its rent in dollars. */
+/** @deprecated Use `RentedMachineType`, from `getPricing()`. */
 export interface MachineTypeDefinition {
   type: string;
   memoryMib: number;
@@ -208,6 +201,8 @@ export interface MachineTypeDefinition {
   available: boolean;
 }
 
+/** @deprecated Use `Pricing`, from `getPricing()`. This is the frozen copy
+ *  `getPlans()` returns. */
 export interface PlanCatalog {
   market: Market;
   plans: PlanDefinition[];
@@ -216,7 +211,95 @@ export interface PlanCatalog {
   usage: UsagePricing;
 }
 
-/** What calls cost, in dollars, whoever pays and in whatever market. */
+/** What Rool sells, for the caller's market: plans, rented machine types,
+ *  dollars and the price of each call. */
+export interface Pricing {
+  market: PricingMarket;
+  /** The plans an account may be on, cheapest first. */
+  plans: PricedPlan[];
+  /** An account without a plan: no refill and no new free machines. */
+  noPlan: {
+    /** How far its dollars refill its credits. */
+    creditCap: number;
+    models: Array<{ id: string; name: string }>;
+  };
+  /** The types a rented machine may have. A rented machine has every feature. */
+  machineTypes: RentedMachineType[];
+  dollars: {
+    /** A credit's worth: 1,000 credits are a dollar. */
+    usdPerCredit: number;
+    /** A top-up is whole dollars in this range, tax on top. */
+    topUp: { minUsd: number; maxUsd: number };
+    /** Below this many credits, dollars refill them to the cap, by at most
+     *  this much at a time. */
+    fill: { belowCredits: number; maxUsd: number };
+    /** How many days of its rent an account's dollars may fall below zero. */
+    overdraftDays: number;
+  };
+  /** What calls cost, in dollars: every model first, then the other items. */
+  usage: UsagePrice[];
+}
+
+/** How the caller buys, decided by the server from their platform, country
+ *  and any Stripe subscription they have. Prices show either way; the flags
+ *  say what the caller may buy here. Treat a kind you don't know as selling
+ *  nothing. */
+export interface PricingMarket {
+  kind: "stripe" | "apple";
+  /** ISO 4217, what subscriptions are priced in on the web; null in the App
+   *  Store, where prices come from StoreKit. */
+  currency: string | null;
+  subscriptions: boolean;
+  /** Dollar top-ups, which are sold on the web only (`team_not_available`). */
+  dollars: boolean;
+  /** Whether the caller may start a team (`team_not_available`). */
+  teams: boolean;
+}
+
+/** A plan as the server sells and enforces it. `id` matches `RoolAccount.plan`;
+ *  plans are added without an SDK release, so it is an open string. */
+export interface PricedPlan {
+  id: string;
+  /** Server-written; render it as-is. */
+  name: string;
+  /** The monthly subscription in the caller's market; null for a plan that
+   *  is not bought, such as a free one. */
+  subscription: Offer | null;
+  /** Plan ids to offer this plan's subscribers, cheapest first. Stepping down
+   *  goes through the store's subscription management. */
+  upgrades: string[];
+  /** `start` is given at signup and is what a new subscription raises the
+   *  credits to; the hourly refill stops at `cap`. */
+  credits: { start: number; hourly: number; cap: number };
+  /** The machines the plan gives, and what each of them has. Machines beyond
+   *  `count` are rented. */
+  freeMachines: {
+    count: number;
+    type: string;
+    memoryMib: number;
+    vcpus: number;
+    storageBytes: number;
+    customHostname: boolean;
+    mcp: boolean;
+    /** Editing machine images. Running one, and copying one from the Rool
+     *  Hub, need no plan. */
+    machineImages: boolean;
+  };
+  /** The models the plan includes; a user's own provider settings may take
+   *  some of them away. */
+  models: Array<{ id: string; name: string }>;
+}
+
+export interface RentedMachineType {
+  type: string;
+  memoryMib: number;
+  vcpus: number;
+  storageBytes: number;
+  /** In dollars, paid by the second from the account's dollar balance. */
+  monthlyRent: Price;
+}
+
+/** @deprecated Use `Pricing.usage` and `Pricing.dollars.usdPerCredit`. */
 export interface UsagePricing {
   currency: "USD";
   /** A credit's worth, for showing a price in Rool.app's unit. */
@@ -251,7 +334,6 @@ export interface MachineSummary {
   hostname: string;
   webDavUrl: string;
   inboundEmailAddress: string;
-  nextInboundEmailAddress?: string;
   meta: MachineMeta;
   /** The machine's own theme; null without one. */
   theme: MachineTheme | null;
@@ -300,7 +382,7 @@ export interface MachineSettings {
 }
 
 export interface MachineCreation extends MachineSettings {
-  /** A type from `PlanCatalog.machineTypes` rents the machine; without one it
+  /** A type from `Pricing.machineTypes` rents the machine; without one it
    *  takes one of the plan's free machines. Required on an account with no
    *  plan, where a copy defaults to the original's. */
   type?: string | null;
@@ -493,7 +575,7 @@ export interface AccountMachine {
   /** The admin's own role on it; null when they are not a member. */
   role: MachineRole | null;
   memberCount: number;
-  /** The hardware it boots with; a rented one's rent is in `getPlans().machineTypes`. */
+  /** The hardware it boots with; a rented one's rent is in `getPricing().machineTypes`. */
   machineType: string;
   /** Whether it pays rent; a free machine is one of its account's plan. */
   rented: boolean;

@@ -9,20 +9,16 @@ import {
   type CollectionDef,
   type RoolObjectPath,
 } from "../../../src/index.js";
-import { createTestAuth } from "./auth.js";
 import { expectFileError } from "./assertions.js";
 import {
-  API_URL,
-  createProxiedFetch,
+  createCheckedFetch,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
   waitForFileTree,
 } from "./harness.js";
 
-const auth = createTestAuth(API_URL, "primary");
-const proxiedFetch = createProxiedFetch();
+const checkedFetch = createCheckedFetch();
 let concurrentWritePath: string | null = null;
 let concurrentDeletePath: string | null = null;
 
@@ -37,7 +33,7 @@ const conflictFetch: typeof fetch = async (input, init) => {
   ) {
     concurrentWritePath = null;
     const headers = new Headers(init.headers);
-    const response = await proxiedFetch(input, {
+    const response = await checkedFetch(input, {
       ...init,
       headers,
       body: JSON.stringify({ title: "Concurrent version", done: false }),
@@ -52,7 +48,7 @@ const conflictFetch: typeof fetch = async (input, init) => {
     concurrentDeletePath = null;
     const headers = new Headers(init.headers);
     headers.set("Content-Type", "application/json");
-    const response = await proxiedFetch(input, {
+    const response = await checkedFetch(input, {
       ...init,
       method: "PUT",
       headers,
@@ -63,48 +59,18 @@ const conflictFetch: typeof fetch = async (input, init) => {
     });
     assert.equal(response.status, 204);
   }
-  return proxiedFetch(input, init);
+  return checkedFetch(input, init);
 };
 
 const client = createTestClient("primary", conflictFetch);
 const machineCleanup = new MachineCleanup(client);
 
 async function runGuest(machineId: string, command: string): Promise<void> {
-  const response = await fetch(`${API_URL}/graphql`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${await auth.getAccessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      query: `mutation StructuredGuestWrite($machineId: String!, $command: String!) {
-        spaceExec(spaceId: $machineId, command: $command) {
-          stdout
-          stderr
-          exitCode
-        }
-      }`,
-      variables: { machineId, command },
-    }),
-  });
-  const body = (await response.json()) as {
-    data?: {
-      spaceExec: { stdout: string; stderr: string; exitCode: number };
-    };
-    errors?: { message: string }[];
-  };
-  assert.equal(response.status, 200);
-  assert.equal(body.errors, undefined, body.errors?.[0]?.message);
-  assert.equal(
-    body.data?.spaceExec.exitCode,
-    0,
-    body.data?.spaceExec.stderr || body.data?.spaceExec.stdout,
-  );
+  const result = await client.machine(machineId).exec({ command });
+  assert.equal(result.exitCode, 0, result.stderr || result.stdout);
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK structured machine state ${Date.now()}`,

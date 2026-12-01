@@ -6,16 +6,14 @@ import assert from "node:assert/strict";
 import { RoolFileError, type MachineFilePath } from "../../../src/index.js";
 import { expectFileError } from "./assertions.js";
 import {
-  createProxiedFetch,
+  createCheckedFetch,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
 } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
-const MAX_ROOL_DRIVE_UPLOAD_BYTES = 100 * 1024 * 1024;
 const MAX_SPACE_UPLOAD_BYTES = 1024 * 1024;
 
 function stream(body: Uint8Array): ReadableStream<Uint8Array> {
@@ -30,15 +28,13 @@ function stream(body: Uint8Array): ReadableStream<Uint8Array> {
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const machine = machineCleanup.track(
     await client.createMachine({
       name: `SDK known-path files ${Date.now()}`,
     }),
   );
   const files = client.machine(machine.id).files;
-  const proxiedFetch = createProxiedFetch();
+  const checkedFetch = createCheckedFetch();
   let uploadAttempts = 0;
   const retryingClient = createTestClient("primary", async (input, init) => {
     uploadAttempts++;
@@ -51,7 +47,7 @@ async function main(): Promise<void> {
         headers: { "Rool-Machine-Route-Changed": "1" },
       });
     }
-    return proxiedFetch(input, init);
+    return checkedFetch(input, init);
   });
   const retryingFiles = retryingClient.machine(machine.id).files;
 
@@ -75,12 +71,9 @@ async function main(): Promise<void> {
     synchronizes: true,
     maxUploadBytes: null,
   });
+  assert.equal((await files.options("/rool-drive")).maxUploadBytes, null);
   assert.equal(
-    (await files.options("/rool-drive")).maxUploadBytes,
-    MAX_ROOL_DRIVE_UPLOAD_BYTES,
-  );
-  assert.equal(
-    (await files.options("/space/sdk-known-path/settings.json")).maxUploadBytes,
+    (await files.options("/space/settings/sdk-known-path.json")).maxUploadBytes,
     MAX_SPACE_UPLOAD_BYTES,
   );
 
@@ -164,10 +157,12 @@ async function main(): Promise<void> {
   assert.notEqual(replacement.etag, info.etag);
   assert.deepEqual(await files.stat(path), replacement);
 
-  const spacePath: MachineFilePath = "/space/sdk-known-path/settings.json";
+  const spacePath: MachineFilePath = "/space/settings/sdk-known-path.json";
+  await client.machine(machine.id).collections.create("settings", {
+    fields: [{ name: "sdk", type: { kind: "string" } }],
+  });
   await files.write(spacePath, JSON.stringify({ sdk: "known-path" }), {
     contentType: "application/json",
-    createParents: true,
   });
   const spaceResponse = await files.read(spacePath);
   assert.deepEqual(await spaceResponse.json(), { sdk: "known-path" });

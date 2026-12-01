@@ -5,12 +5,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { MachineResources } from "../../../src/index.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
@@ -24,8 +19,6 @@ function load(a: MachineResources, b: MachineResources): number {
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({ name: `SDK machine power ${Date.now()}` }),
   );
@@ -39,10 +32,13 @@ async function main(): Promise<void> {
   const idle = await machine.getResources();
   assert(idle.running);
   assert(idle.vcpus >= 1);
-  assert(idle.memAvailableBytes > 0 && idle.memAvailableBytes <= idle.memTotalBytes);
+  assert(
+    idle.memAvailableBytes > 0 && idle.memAvailableBytes <= idle.memTotalBytes,
+  );
 
   const busy = machine.exec({
-    command: "timeout 4 sh -c 'while :; do :; done' & timeout 4 sh -c 'while :; do :; done' & wait",
+    command:
+      "timeout 4 sh -c 'while :; do :; done' & timeout 4 sh -c 'while :; do :; done' & wait",
   });
   await sleep(1_000);
   const a = await machine.getResources();

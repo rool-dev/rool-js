@@ -6,19 +6,12 @@
 import assert from "node:assert/strict";
 import type { MachineFilePath } from "../../../src/index.js";
 import { expectFileError } from "./assertions.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const machine = machineCleanup.track(
     await client.createMachine({
       name: `SDK filesystem namespace ${Date.now()}`,

@@ -1,14 +1,13 @@
-/** Local MCP smoke test. Reads existing state without starting external OAuth consent. */
+/** Local MCP smoke test. Reads state without starting external OAuth consent. */
 import assert from "node:assert/strict";
 import { expectProblem } from "./assertions.js";
-import { createTestClient, requireLocalProxy, runSmokeTest } from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const unauthenticatedClient = createTestClient(null);
+const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   console.log("Checking MCP provider authentication and catalog...");
   await expectProblem(
     () => unauthenticatedClient.listMcpProviders(),
@@ -24,12 +23,14 @@ async function main(): Promise<void> {
     assert.equal(new URL(provider.logoUrl).protocol, "https:");
   }
 
-  const machines = await client.listMachines();
-  const owned = machines.find(({ role }) => role === "owner" || role === "admin");
-  assert(owned, "MCP smoke test requires an existing machine owned or administered by the test user");
+  const owned = machineCleanup.track(
+    await client.createMachine({ name: `SDK MCP routes ${Date.now()}` }),
+  );
   const machine = client.machine(owned.id);
 
-  console.log("Reading connections and checking provider authorization errors...");
+  console.log(
+    "Reading connections and checking provider authorization errors...",
+  );
   const connections = await machine.mcpConnections.list();
   for (const connection of connections) {
     assert.equal(typeof connection.hostname, "string");
@@ -37,12 +38,21 @@ async function main(): Promise<void> {
     assert.equal(connection.url, connection.hostname);
     if (connection.description !== undefined) {
       assert.equal(typeof connection.description, "string");
-      assert(connection.description.length > 0 && connection.description.length <= 160);
+      assert(
+        connection.description.length > 0 &&
+          connection.description.length <= 160,
+      );
     }
-    assert.deepEqual(await machine.mcpConnections.get(connection.id), connection);
+    assert.deepEqual(
+      await machine.mcpConnections.get(connection.id),
+      connection,
+    );
   }
   await expectProblem(
-    () => unauthenticatedClient.machine(owned.id).mcpProviders.startAuthorization("sdk-no-such-provider"),
+    () =>
+      unauthenticatedClient
+        .machine(owned.id)
+        .mcpProviders.startAuthorization("sdk-no-such-provider"),
     401,
     "authentication_required",
   );
@@ -55,4 +65,4 @@ async function main(): Promise<void> {
   console.log("MCP provider and connection routes passed.");
 }
 
-runSmokeTest(main, async () => {});
+runSmokeTest(main, () => machineCleanup.cleanup());

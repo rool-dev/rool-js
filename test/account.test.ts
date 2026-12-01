@@ -31,3 +31,18 @@ test("setFillLimit puts the daily limit, null included, and returns the account"
   assert.deepEqual(await client.account("a1").setFillLimit(null), account);
   assert.deepEqual(bodies, [{ dailyLimitUsd: 2 }, { dailyLimitUsd: null }]);
 });
+
+test("getPricing reads the pricing route, with a country when one is given", async () => {
+  const paths: string[] = [];
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      paths.push(url.pathname + url.search);
+      return new Response(JSON.stringify({ plans: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  });
+  assert.deepEqual(await client.getPricing(), { plans: [] });
+  await client.getPricing({ country: "DK" });
+  assert.deepEqual(paths, ["/v2/pricing", "/v2/pricing?country=DK"]);
+});

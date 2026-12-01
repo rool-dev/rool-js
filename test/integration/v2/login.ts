@@ -24,9 +24,7 @@ async function main(): Promise<void> {
     );
   }
 
-  console.log(
-    "\nSet ROOL_TEST_USER_ID to the primary account ID, then run pnpm test:v2.",
-  );
+  console.log("\nNow run pnpm test:v2.");
 }
 
 main().catch((error) => {

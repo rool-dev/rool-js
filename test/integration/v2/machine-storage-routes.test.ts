@@ -4,12 +4,7 @@
 
 import assert from "node:assert/strict";
 import type { MachineFilePath, MachineStorage } from "../../../src/index.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
@@ -27,8 +22,6 @@ function assertConsistent(storage: MachineStorage): void {
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK machine storage ${Date.now()}`,
@@ -43,7 +36,7 @@ async function main(): Promise<void> {
   assert(before.availableBytes > 0);
   assert.equal(before.graceEndsAt, null);
 
-  console.log("Charging an upload to the files area...");
+  console.log("Charging an upload to the machine...");
   const path: MachineFilePath = `/rool-drive/storage-${Date.now()}.bin`;
   const body = new Uint8Array(2 * 1024 * 1024).fill(0x5a);
   await machine.files.write(path, body, {
@@ -52,10 +45,6 @@ async function main(): Promise<void> {
 
   const after = await machine.getStorage();
   assertConsistent(after);
-  assert(
-    after.areas.files >= before.areas.files + body.byteLength,
-    `files area grew by only ${after.areas.files - before.areas.files} bytes`,
-  );
   assert(
     after.usedBytes >= before.usedBytes + body.byteLength,
     `machine usage grew by only ${after.usedBytes - before.usedBytes} bytes`,

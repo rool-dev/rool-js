@@ -33,6 +33,7 @@ import type {
   SpeechmaticsToken,
   SpeechmaticsTokenOptions,
   PlanCatalog,
+  Pricing,
   UserAccount,
   UserAppData,
   UserProfile,
@@ -214,8 +215,18 @@ export class RoolClient {
     });
   }
 
-  /** The plans, and what of them and the top-ups is for sale to the caller.
-   *  Staff may pass `country` to see another country's market. */
+  /** What Rool sells, for the caller's market: plans, rented machine types,
+   *  dollars and what each call costs. Staff may pass `country` to see
+   *  another country's market. */
+  getPricing(options: { country?: string } = {}): Promise<Pricing> {
+    if (!options.country) return this.requestJson("/v2/pricing");
+    return this.requestJson(
+      `/v2/pricing?${new URLSearchParams({ country: options.country })}`,
+    );
+  }
+
+  /** @deprecated Use `getPricing()`. This returns a copy of the plans frozen
+   *  on 30 November 2026 and follows no later change. */
   getPlans(options: { country?: string } = {}): Promise<PlanCatalog> {
     if (!options.country) return this.requestJson("/v2/plans");
     return this.requestJson(

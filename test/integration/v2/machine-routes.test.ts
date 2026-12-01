@@ -11,10 +11,8 @@ import type {
 import { assertMachineSummary, expectProblem } from "./assertions.js";
 import {
   API_URL,
-  PROXY_URL,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
 } from "./harness.js";
 
@@ -22,8 +20,7 @@ const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-  console.log(`[test API] ${API_URL}\n[test proxy] ${PROXY_URL}\n`);
+  console.log(`[test API] ${API_URL}\n`);
 
   console.log("Creating and listing a machine...");
   const name = `SDK machine routes ${Date.now()}`;
@@ -45,10 +42,6 @@ async function main(): Promise<void> {
   assert.equal(details.id, created.id);
   assert.equal(details.webDavUrl, created.webDavUrl);
   assert.equal(details.inboundEmailAddress, created.inboundEmailAddress);
-  assert.equal(
-    details.nextInboundEmailAddress,
-    created.nextInboundEmailAddress,
-  );
   assert.equal(details.state, "active");
 
   assert.deepEqual(await machine.settings.get(), { name });
@@ -61,9 +54,14 @@ async function main(): Promise<void> {
   const icon = "data:image/png;base64,iVBORw0KGgo=";
   assert.deepEqual(await machine.settings.setTheme(theme), theme);
   assert.equal(await machine.settings.setIcon(icon), icon);
-  assert.equal(await machine.settings.setInstructions("Be brief."), "Be brief.");
+  assert.equal(
+    await machine.settings.setInstructions("Be brief."),
+    "Be brief.",
+  );
   assert.equal(await machine.settings.getInstructions(), "Be brief.");
-  const branded = (await client.listMachines()).find((m) => m.id === created.id);
+  const branded = (await client.listMachines()).find(
+    (m) => m.id === created.id,
+  );
   assert.deepEqual(branded?.theme, theme);
   assert.equal(branded?.icon, icon);
   await expectProblem(
@@ -76,18 +74,32 @@ async function main(): Promise<void> {
   assert.equal(await machine.settings.setInstructions(""), "");
 
   console.log("Setting the machine hostname...");
-  const hostname = `sdk-${Date.now()}`;
-  const withHostname = await machine.setHostname(hostname);
-  assertMachineSummary(withHostname);
-  assert.equal(withHostname.hostname, hostname);
-  assert(withHostname.webDavUrl.startsWith(`https://${hostname}.`));
-  assert(withHostname.inboundEmailAddress.startsWith(`${hostname}@`));
-  assert.equal((await machine.get()).hostname, hostname);
-  await expectProblem(
-    () => machine.setHostname("Invalid Hostname"),
-    400,
-    "hostname_unavailable",
+  const home = (await client.getAccounts()).find((account) => account.home);
+  const plan = (await client.getPricing()).plans.find(
+    (plan) => plan.id === home?.plan,
   );
+  // An account with no plan rents its machines, which have every feature.
+  const customHostname = plan?.freeMachines.customHostname ?? true;
+  if (!customHostname) {
+    await expectProblem(
+      () => machine.setHostname(`sdk-${Date.now()}`),
+      403,
+      "plan_upgrade_required",
+    );
+  } else {
+    const hostname = `sdk-${Date.now()}`;
+    const withHostname = await machine.setHostname(hostname);
+    assertMachineSummary(withHostname);
+    assert.equal(withHostname.hostname, hostname);
+    assert(withHostname.webDavUrl.startsWith(`https://${hostname}.`));
+    assert(withHostname.inboundEmailAddress.startsWith(`${hostname}@`));
+    assert.equal((await machine.get()).hostname, hostname);
+    await expectProblem(
+      () => machine.setHostname("Invalid Hostname"),
+      400,
+      "hostname_unavailable",
+    );
+  }
 
   console.log("Fetching an external URL...");
   const fetched = await machine.fetchUrl("https://example.com/");
@@ -106,11 +118,14 @@ async function main(): Promise<void> {
   assertMachineSummary(duplicate);
   assert.notEqual(duplicate.id, created.id);
   assert.equal(duplicate.role, "owner");
-  await expectProblem(
-    () => client.machine(duplicate.id).setHostname(hostname),
-    400,
-    "hostname_unavailable",
-  );
+  if (customHostname) {
+    const taken = (await machine.get()).hostname;
+    await expectProblem(
+      () => client.machine(duplicate.id).setHostname(taken),
+      400,
+      "hostname_unavailable",
+    );
+  }
 
   await client.machine(duplicate.id).delete();
   machineCleanup.forget(duplicate.id);
