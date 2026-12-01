@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RoolClient, type MachineFilePath } from "../../../src/index.js";
 import { NodeAuth } from "../../../src/auth-node.js";
-import { waitForFileTree } from "./harness.js";
+import { waitForFileTree, observeDirectory } from "./harness.js";
 
 const apiUrl = process.env.ROOL_TEST_API_URL ?? "http://localhost:1357";
 if (!["localhost", "127.0.0.1"].includes(new URL(apiUrl).hostname)) throw new Error("Local API only");
@@ -16,6 +16,7 @@ test("API DAV homes preserve identity permissions, hidden contents and live sync
   const created = await human.createMachine({ name: `SDK home smoke ${Date.now()}` });
   const machine = human.machine(created.id);
   const peer = peerClient.machine(created.id);
+  const stops: (() => void)[] = [];
   try {
     const invite = await machine.invites.create({ role: "admin", expiresInDays: 1, maxUses: 1 });
     const inviteToken = new URL(invite.url).pathname.split("/").at(-1);
@@ -67,24 +68,27 @@ test("API DAV homes preserve identity permissions, hidden contents and live sync
     await assert.rejects(() => machine.files.write(secret, "denied"), { status: 403 });
     assert.equal(await (await peer.files.read(secret)).text(), "private");
 
-    await machine.files.watch();
-    await peer.files.watch();
-    assert(machine.files.tree.get(cache));
-    assert(!machine.files.tree.get(peerHome));
-    assert(!peer.files.tree.get(home));
-    assert(peer.files.tree.get(secret));
+    const view = observeDirectory(machine.files, "/home", { recursive: true });
+    const peerView = observeDirectory(peer.files, "/home", { recursive: true });
+    const drive = observeDirectory(machine.files, "/rool-drive");
+    stops.push(view.stop, peerView.stop, drive.stop);
+    await waitForFileTree(machine.files, () => !view.current.loading && !peerView.current.loading && !drive.current.loading);
+    assert(view.get(cache));
+    assert(!view.get(peerHome));
+    assert(!peerView.get(home));
+    assert(peerView.get(secret));
     const changed = await machine.exec({ command: `printf changed > '${cache}'` });
     assert.equal(changed.exitCode, 0, changed.stderr);
     await waitForFileTree(machine.files, () => {
-      const info = machine.files.tree.get(cache);
+      const info = view.get(cache);
       return info?.kind === "file" && info.size === 7;
     });
     const peerChanged = await peer.exec({ command: `rm '${secret}'` });
     assert.equal(peerChanged.exitCode, 0, peerChanged.stderr);
-    await waitForFileTree(peer.files, () => !peer.files.tree.get(secret));
+    await waitForFileTree(peer.files, () => !peerView.get(secret));
     const marker: MachineFilePath = "/rool-drive/home-sync-marker";
     await machine.files.write(marker, "marker");
-    await waitForFileTree(machine.files, () => !!machine.files.tree.get(marker));
+    await waitForFileTree(machine.files, () => !!drive.get(marker));
     const legacyDelta = await raw("REPORT", syncBody(oldToken));
     assert(!legacyDelta.includes("/dav/home"), "legacy incremental sync gained home events");
     assert(legacyDelta.includes("home-sync-marker"));
@@ -102,12 +106,11 @@ test("API DAV homes preserve identity permissions, hidden contents and live sync
     }
     assert.equal(await (await machine.files.read(cache)).text(), "changed", "refused home mutation damaged its contents");
     await machine.files.delete(`${home}/.cache`);
-    await waitForFileTree(machine.files, () => !machine.files.tree.get(cache));
+    await waitForFileTree(machine.files, () => !view.get(cache));
     assert.equal((await machine.files.stat(home)).kind, "directory");
     console.log("Home CRUD, hidden snapshots, identity isolation, sync and legacy compatibility: OK");
   } finally {
-    machine.files.unwatch();
-    peer.files.unwatch();
+    for (const stop of stops) stop();
     await machine.delete();
   }
 });

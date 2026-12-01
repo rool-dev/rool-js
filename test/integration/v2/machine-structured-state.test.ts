@@ -16,6 +16,7 @@ import {
   MachineCleanup,
   runSmokeTest,
   waitForFileTree,
+  observeDirectory,
 } from "./harness.js";
 
 const checkedFetch = createCheckedFetch();
@@ -78,7 +79,9 @@ async function main(): Promise<void> {
   );
   const machine = client.machine(created.id);
   assert.deepEqual(await machine.metadata.get(), {});
-  await machine.files.watch();
+  const view = observeDirectory(machine.files, "/space", { recursive: true });
+  await waitForFileTree(machine.files, () => !view.current.loading);
+  await machine.files.list("/space", { recursive: true });
 
   console.log("Setting structured machine metadata keys...");
   const viewport = { x: 10, y: 20, zoom: 1.5 };
@@ -119,7 +122,7 @@ async function main(): Promise<void> {
   await waitForFileTree(
     machine.files,
     () =>
-      machine.files.tree.etag("/space/task/.schema.json") === collection.etag,
+      view.etag("/space/task/.schema.json") === collection.etag,
   );
   assert.deepEqual(await machine.collections.list(), [collection]);
 
@@ -143,9 +146,9 @@ async function main(): Promise<void> {
   );
   await waitForFileTree(
     machine.files,
-    () => machine.files.tree.get(firstPath) !== undefined,
+    () => view.get(firstPath) !== undefined,
   );
-  assert.deepEqual(machine.objects.list({ collection: "task" }), [firstPath]);
+  assert.deepEqual(await machine.objects.list({ collection: "task" }), [firstPath]);
   const hydrated = await machine.objects.getMultiple([
     firstPath,
     missingPath,
@@ -202,8 +205,8 @@ async function main(): Promise<void> {
   await waitForFileTree(
     machine.files,
     () =>
-      machine.files.tree.get(firstPath) === undefined &&
-      machine.files.tree.get(renamedPath) !== undefined,
+      view.get(firstPath) === undefined &&
+      view.get(renamedPath) !== undefined,
   );
 
   console.log("Consuming a guest-created object through the same file tree...");
@@ -214,14 +217,14 @@ async function main(): Promise<void> {
   );
   await waitForFileTree(
     machine.files,
-    () => machine.files.tree.get(guestPath) !== undefined,
+    () => view.get(guestPath) !== undefined,
   );
   assert.deepEqual((await machine.objects.get(guestPath))?.body, {
     title: "Guest task",
     done: false,
     priority: 3,
   });
-  assert.deepEqual(machine.objects.list({ collection: "task" }), [
+  assert.deepEqual(await machine.objects.list({ collection: "task" }), [
     guestPath,
     renamedPath,
   ]);
@@ -258,11 +261,11 @@ async function main(): Promise<void> {
   assert.equal(await machine.collections.get("task"), undefined);
   await waitForFileTree(
     machine.files,
-    () => machine.files.tree.get("/space/task") === undefined,
+    () => view.get("/space/task") === undefined,
   );
-  assert.deepEqual(machine.objects.list({ collection: "task" }), []);
-  assert.equal(machine.files.watchError, null);
-  machine.files.unwatch();
+  assert.deepEqual(await machine.objects.list({ collection: "task" }), []);
+  assert.equal(view.current.error, null);
+  view.stop();
 
   console.log("\n✅ SDK structured machine state smoke tests passed.");
 }

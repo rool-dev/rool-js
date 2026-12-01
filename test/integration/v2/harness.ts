@@ -4,6 +4,8 @@ import {
   RoolProblem,
   roolSdkVersion,
   type MachineFiles,
+  type MachineFilePath,
+  type MachineDirectoryView,
 } from "../../../src/index.js";
 import { createTestAuth, type TestAuthProfile } from "./auth.js";
 
@@ -55,7 +57,6 @@ export class MachineCleanup {
   async cleanup(): Promise<void> {
     for (const machineId of [...this.machineIds]) {
       const machine = this.client.machine(machineId);
-      machine.files.unwatch();
       try {
         await machine.delete();
       } catch (error) {
@@ -67,30 +68,27 @@ export class MachineCleanup {
   }
 }
 
+export function observeDirectory(files: MachineFiles, path: MachineFilePath, options: { recursive?: boolean } = {}) {
+  let current: MachineDirectoryView = { directory: null, entries: [], loading: true, error: null };
+  const stop = files.watchDirectory(path, view => { current = view; }, options);
+  return {
+    stop,
+    get current() { return current; },
+    get(path: MachineFilePath) { return current.directory?.path === path ? current.directory : current.entries.find(entry => entry.path === path); },
+    etag(path: MachineFilePath) { return this.get(path)?.etag; },
+  };
+}
+
 export async function waitForFileTree(
-  files: MachineFiles,
+  _files: MachineFiles,
   predicate: () => boolean,
   timeoutMs = 15_000,
 ): Promise<void> {
-  if (predicate()) return;
-
-  await new Promise<void>((resolve, reject) => {
-    let unsubscribe = () => {};
-    const timeout = setTimeout(() => {
-      unsubscribe();
-      reject(new Error("Timed out waiting for the machine file tree"));
-    }, timeoutMs);
-    const finish = () => {
-      clearTimeout(timeout);
-      unsubscribe();
-      resolve();
-    };
-
-    unsubscribe = files.tree.subscribe(() => {
-      if (predicate()) finish();
-    });
-    if (predicate()) finish();
-  });
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error("Timed out waiting for a file view");
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
 }
 
 export function runSmokeTest(

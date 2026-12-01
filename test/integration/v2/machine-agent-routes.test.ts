@@ -117,7 +117,6 @@ async function main(): Promise<void> {
   };
 
   console.log("Reading the stock agent without watching files...");
-  assert.equal(machine.files.isWatching, false);
   const stock = await machine.agents.get("rool");
   assert(stock);
   assert.deepEqual(stock.definition, { system: "" });
@@ -192,7 +191,6 @@ async function main(): Promise<void> {
   assert.notEqual(completed.assistant.finish, "tool_calls");
   assert(turnText(completed.assistant).length > 0);
   assert(events.some((event) => event.type === "completed"));
-  assert.equal(machine.files.isWatching, false);
 
   console.log("Following matching tool calls and results...");
   const toolMarker = `sdk-tool-result-${Date.now()}`;

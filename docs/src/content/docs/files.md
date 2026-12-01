@@ -28,7 +28,7 @@ The write fails if the file changed after `stat()`. `ifNoneMatch: "*"` provides 
 
 ## Home files and caches
 
-Discover accessible homes with `await machine.files.list("/home")`, then list, read or delete their contents through the same file methods. Recursive home listings and the watched tree include hidden directories such as `.cache` and `.local`.
+Discover accessible homes with `await machine.files.list("/home")`, then list, read or delete their contents through the same file methods. Explicit recursive home listings include hidden directories such as `.cache` and `.local`. Prefer shallow listings when browsing homes.
 
 `/home` itself is read-only. Home directories cannot be created, deleted, moved or overwritten through DAV; their contents can be changed with the usual file and machine permissions.
 
@@ -59,18 +59,25 @@ const stopWatching = machine.webdavCredentials.watch((view) => {
 stopWatching();
 ```
 
-## Keep a file tree current
+## Watch an open folder or file
 
-Call `watch()` once to populate `files.tree` and keep its metadata current:
+`list()` and `stat()` are one-shot server requests. They do not start subscriptions or retain metadata. For a live view, watch only the folders and files your UI needs:
 
 ```typescript
-await machine.files.watch();
-
-const unsubscribe = machine.files.tree.subscribe(({ changed, deleted }) => {
-  updateFileBrowser(changed, deleted);
+const stopFolder = machine.files.watchDirectory("/rool-drive/notes", view => {
+  // view.entries contains immediate children, not the directory itself.
+  renderFolder(view.entries, view.loading, view.error);
 });
+const stopPreview = machine.files.watchFile("/rool-drive/notes/todo.txt", view => {
+  renderPreviewMetadata(view.entry, view.loading, view.error);
+});
+
+stopFolder(); // The preview remains live.
+stopPreview();
 ```
 
-The tree contains metadata, not file bodies. Use `tree.get()` or `tree.list()` for fast synchronous views, then `read()` when content is needed. Changes made through the SDK, by an agent, or inside the VM all arrive through the same watch.
+Both methods return cleanup functions immediately, even before loading completes. Call them when the corresponding view closes. A directory view also exposes `directory`. Once loading finishes without an error, a null `entry` or `directory` means the path is missing. During loading or an error, do not infer deletion. Bodies are fetched separately with `read()`.
 
-The watch retries temporary failures in the background; `watchError` exposes the current failure. Call `unwatch()` when the machine is no longer active. See [live updates](/live-updates/) for how file watches differ from account events.
+Watching a directory is shallow by default. Expanding a child folder should acquire its own watch. To intentionally watch a subtree, use `watchDirectory("/space", listener, { recursive: true })`. New folders do not trigger traversal into unopened drive or home descendants.
+
+All scopes share one machine-wide change feed, including changes made by agents or programs inside the VM. Identical scopes also share their snapshot. Watches retry temporary errors and expose them in `view.error`. Invalid tokens reload only active scopes at their requested depths. Releasing a watch does not report deletion, and releasing the last watch stops the feed. See [live updates](/live-updates/).

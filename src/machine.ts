@@ -207,6 +207,7 @@ export class RoolMachine {
   readonly machineImage: MachineImageSelectionApi;
 
   private readonly path: string;
+  private readonly disposeFiles: () => void;
 
   constructor(
     readonly id: string,
@@ -215,12 +216,11 @@ export class RoolMachine {
     if (!id) throw new Error("machineId is required");
 
     this.path = `/v2/machines/${encodeURIComponent(id)}`;
-    this.files = createMachineFiles(id, transport.send);
+    const files = createMachineFiles(id, transport.send);
+    this.files = files;
+    this.disposeFiles = () => files.dispose();
     this.agents = createMachineAgents(id, this.path, transport);
-    const structured = createMachineStructuredApis(
-      this.files,
-      () => this.files.isWatching,
-    );
+    const structured = createMachineStructuredApis(this.files);
     this.metadata = new MachineMetadataClient(this.path, transport);
     this.collections = structured.collections;
     this.objects = structured.objects;
@@ -317,7 +317,7 @@ export class RoolMachine {
 
   async delete(): Promise<void> {
     await this.transport.request(this.path, { method: "DELETE" });
-    this.files.unwatch();
+    this.disposeFiles();
     this.transport.deleted();
   }
 

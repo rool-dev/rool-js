@@ -69,12 +69,14 @@ test("machine paths are independent of exposed roots, including the namespace ro
     fetch: async (input, init) => {
       requests.push(new URL(String(input)).pathname);
       if (init?.method === "REPORT") {
-        if (!String(init.body).includes("initial")) return listing(entry("/", true) + entry("/foo", true) + entry("/foo/bar.pdf"), "initial");
+        if (!String(init.body).includes("initial")) return listing(entry("/", true) + entry("/foo", true), "initial");
         return new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
         });
       }
-      if (init?.method === "PROPFIND") return listing(entry("/", true) + entry("/foo", true));
+      if (init?.method === "PROPFIND") return new URL(String(input)).pathname === `${prefix}/foo`
+        ? listing(entry("/foo", true) + entry("/foo/bar.pdf"))
+        : listing(entry("/", true) + entry("/foo", true));
       return new Response("pdf");
     },
   });
@@ -87,13 +89,14 @@ test("machine paths are independent of exposed roots, including the namespace ro
   assert.equal((await files.stat("/")).path, "/");
   assert.equal(await (await files.read("/foo/bar.pdf")).text(), "pdf");
   assert.equal(requests.at(-1), `${prefix}/foo/bar.pdf`);
+  let stop = () => {};
   try {
-    await files.watch();
-    assert.deepEqual(files.tree.list().map(info => info.path), ["/foo"]);
-    assert.deepEqual(files.tree.list("/").map(info => info.path), ["/foo"]);
-    assert.deepEqual(files.tree.list("/", { recursive: true }).map(info => info.path), ["/foo", "/foo/bar.pdf"]);
+    const entries = await new Promise<readonly import("../src/index.js").MachineFileInfo[]>(resolve => {
+      stop = files.watchDirectory("/foo", view => { if (!view.loading && !view.error) resolve(view.entries); });
+    });
+    assert.deepEqual(entries.map(info => info.path), ["/foo/bar.pdf"]);
   } finally {
-    files.unwatch();
+    stop();
   }
 });
 
@@ -112,9 +115,10 @@ test("home snapshots and incremental sync preserve the namespace preference and 
   const preferences: string[] = [];
   const client = new RoolClient({
     fetch: async (_input, init) => {
+      if (init?.method === "PROPFIND") return listing(entry(home, true) + entry(cache));
       assert.equal(init?.method, "REPORT");
       preferences.push(new Headers(init.headers).get("Prefer")!);
-      if (++reports === 1) return listing(entry("/home", true) + entry(home, true) + entry(cache), "initial");
+      if (++reports === 1) return listing(entry("/", true) + entry("/home", true), "initial");
       return new Promise<Response>((resolve, reject) => {
         deliver = resolve;
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
@@ -122,23 +126,22 @@ test("home snapshots and incremental sync preserve the namespace preference and 
     },
   });
   const files = client.machine("machine").files;
+  let stop = () => {};
+  let onDeleted = () => {};
   try {
-    await files.watch();
-    assert.equal(files.tree.get(cache)?.etag, "v1");
+    await new Promise<void>(resolve => {
+      stop = files.watchDirectory(home, view => {
+        if (view.loading || view.error) return;
+        if (view.entries.some(entry => entry.path === cache)) resolve();
+        else onDeleted();
+      }, { recursive: true });
+    });
     assert.equal(preferences[0], "rool-include-home");
     assert.match(preferences[1], /wait=\d+, rool-include-home/);
-    const deleted = new Promise<void>(resolve => {
-      const unsubscribe = files.tree.subscribe(change => {
-        if (!change.deleted.includes(cache)) return;
-        unsubscribe();
-        resolve();
-      });
-    });
+    const deleted = new Promise<void>(resolve => { onDeleted = resolve; });
     deliver(listing(`<d:response><d:href>${files.href(cache)}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>`, "next"));
     await deleted;
-    assert.equal(files.tree.get(cache), undefined);
-    assert.equal(files.tree.get(home)?.kind, "directory");
   } finally {
-    files.unwatch();
+    stop();
   }
 });

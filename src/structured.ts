@@ -76,7 +76,7 @@ export interface MachineCollectionsApi {
 }
 
 export interface MachineObjectsApi {
-  list(options?: { collection?: string }): RoolObjectPath[];
+  list(options?: { collection?: string; signal?: AbortSignal }): Promise<RoolObjectPath[]>;
   get(
     path: RoolObjectPath,
     options?: MachineStructuredRequestOptions,
@@ -130,8 +130,6 @@ const COLLECTION_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const OBJECT_RE =
   /^\/space\/([a-zA-Z][a-zA-Z0-9_-]*)\/([a-zA-Z0-9][a-zA-Z0-9_-]*)\.json$/;
 const READ_MULTIPLE_FILE_LIMIT = 128;
-const READ_MULTIPLE_BYTE_LIMIT = 16 * 1024 * 1024;
-const UNKNOWN_FILE_BYTES = 2 * 1024 * 1024;
 const MULTIPLE_REMOVE_CONCURRENCY = 8;
 
 class StructuredMachineState implements MachineStructuredApis {
@@ -140,7 +138,6 @@ class StructuredMachineState implements MachineStructuredApis {
 
   constructor(
     private readonly files: MachineFiles,
-    private readonly isWatching: () => boolean,
   ) {
     this.collections = {
       list: (options) => this.listCollections(options),
@@ -237,11 +234,16 @@ class StructuredMachineState implements MachineStructuredApis {
     await this.files.delete(path, { signal: options.signal });
   }
 
-  private listObjects(options: { collection?: string } = {}): RoolObjectPath[] {
+  private async listObjects(options: { collection?: string; signal?: AbortSignal } = {}): Promise<RoolObjectPath[]> {
     if (options.collection) validateCollectionName(options.collection);
-    return this.files.tree
-      .list("/space", { recursive: true })
-      .flatMap((entry) => {
+    let entries: MachineFileInfo[];
+    try {
+      entries = await this.files.list(options.collection ? collectionPath(options.collection) : "/space", { recursive: !options.collection, signal: options.signal });
+    } catch (error) {
+      if (error instanceof RoolFileError && error.status === 404) return [];
+      throw error;
+    }
+    return entries.flatMap((entry) => {
         const parsed = parseObjectPath(entry.path);
         if (!parsed || entry.kind !== "file") return [];
         if (options.collection && parsed.collection !== options.collection) {
@@ -414,9 +416,6 @@ class StructuredMachineState implements MachineStructuredApis {
   }
 
   private async spaceEntries(signal?: AbortSignal): Promise<MachineFileInfo[]> {
-    if (this.isWatching()) {
-      return this.files.tree.list("/space", { recursive: true });
-    }
     return this.files.list("/space", { recursive: true, signal });
   }
 
@@ -463,23 +462,10 @@ class StructuredMachineState implements MachineStructuredApis {
   private *readMultipleBatches(
     paths: readonly MachineFilePath[],
   ): Generator<MachineFilePath[]> {
-    let batch: MachineFilePath[] = [];
-    let bytes = 0;
-    for (const path of paths) {
-      const info = this.files.tree.get(path);
-      const fileBytes = info?.kind === "file" ? info.size : UNKNOWN_FILE_BYTES;
-      const exceedsCount = batch.length === READ_MULTIPLE_FILE_LIMIT;
-      const exceedsBytes =
-        batch.length > 0 && bytes + fileBytes > READ_MULTIPLE_BYTE_LIMIT;
-      if (exceedsCount || exceedsBytes) {
-        yield batch;
-        batch = [];
-        bytes = 0;
-      }
-      batch.push(path);
-      bytes += fileBytes;
+    // No implicit metadata cache: batch by count and split on 413 below.
+    for (let offset = 0; offset < paths.length; offset += READ_MULTIPLE_FILE_LIMIT) {
+      yield paths.slice(offset, offset + READ_MULTIPLE_FILE_LIMIT);
     }
-    if (batch.length > 0) yield batch;
   }
 
   private async readFileBatch(
@@ -526,9 +512,8 @@ class StructuredMachineState implements MachineStructuredApis {
 
 export function createMachineStructuredApis(
   files: MachineFiles,
-  isWatching: () => boolean,
 ): MachineStructuredApis {
-  return new StructuredMachineState(files, isWatching);
+  return new StructuredMachineState(files);
 }
 
 function collectionPath(name: string): MachineCollectionPath {
