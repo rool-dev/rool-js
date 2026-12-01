@@ -250,7 +250,7 @@ export interface PricingMarket {
    *  Store, where prices come from StoreKit. */
   currency: string | null;
   subscriptions: boolean;
-  /** Dollar top-ups, which are sold on the web only (`team_not_available`). */
+  /** Dollar top-ups, which are sold on the web only (`top_up_not_available`). */
   dollars: boolean;
   /** Whether the caller may start a team (`team_not_available`). */
   teams: boolean;
