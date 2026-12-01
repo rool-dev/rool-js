@@ -32,6 +32,20 @@ test("setFillLimit puts the daily limit, null included, and returns the account"
   assert.deepEqual(bodies, [{ dailyLimitUsd: 2 }, { dailyLimitUsd: null }]);
 });
 
+test("fill posts the dollars to move and returns the account", async () => {
+  const account = { id: "a1", balanceUsd: 3, balanceCredits: 2000 };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/accounts/a1/fills");
+      assert.equal(init?.method, "POST");
+      assert.deepEqual(JSON.parse(String(init?.body)), { usd: 2 });
+      return new Response(JSON.stringify(account), { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  });
+  assert.deepEqual(await client.account("a1").fill(2), account);
+});
+
 test("getPricing reads the pricing route, with a country when one is given", async () => {
   const paths: string[] = [];
   const client = new RoolClient({

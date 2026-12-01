@@ -157,6 +157,17 @@ export class RoolAccountApi {
     });
   }
 
+  /** Move, as an admin, dollars to the account's credits by hand: any amount
+   *  the dollar balance covers, past the plan's cap and outside the daily
+   *  limit (`invalid_fill_amount` otherwise). */
+  fill(usd: number): Promise<RoolAccount> {
+    return this.transport.requestJson(`${this.path}/fills`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ usd }),
+    });
+  }
+
   /** Every machine the account pays for, members or not. Admins only. */
   async listMachines(): Promise<AccountMachine[]> {
     const { machines } = await this.transport.requestJson<{
