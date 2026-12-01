@@ -27,6 +27,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --import tsx --test test/*.test.ts",
     "test:v2": "node --env-file=.env --import tsx test/integration/v2/run.ts",
+    "test:v2:login": "node --env-file=.env --import tsx test/integration/v2/login.ts",
     "clean": "rm -rf dist",
     "format": "prettier --write .",
     "docs:prebuild": "node docs/build-docs.js",

@@ -42,6 +42,4 @@ unsubscribe();
 
 `client.emailAccess.watch()` keeps the user's [extra email addresses](/client-and-account/#email-access) current, including confirmation state. It fetches them separately from the session and refreshes them on `email_access_changed` and session resets.
 
-User events do not carry file changes. `machine.files.watch()` maintains a file metadata tree from changes made by clients, the agent, or programs in the VM.
-
 `machine.webdavCredentials.watch()` keeps [WebDAV credential metadata](/files/#connect-an-external-webdav-client) current, without passwords. `machine.mcpConnections.watch()` maintains the connection collection, including OAuth authorization state. `conversation.watch()` refreshes saved turns and follows the current run for live output. Use the lower-level event subscription only when maintaining your own state model.

@@ -5,12 +5,7 @@
 import assert from "node:assert/strict";
 import type { MachineInvite, MachineMember } from "../../../src/index.js";
 import { assertIsoDate, expectProblem } from "./assertions.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const ownerClient = createTestClient("primary");
 const memberClient = createTestClient("member");
@@ -51,8 +46,6 @@ function assertListedInvite(invite: MachineInvite): void {
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const owner = await ownerClient.getUser();
   const member = await memberClient.getUser();
   const ownerProfile = await ownerClient.getProfile();
@@ -140,11 +133,11 @@ async function main(): Promise<void> {
   });
   await expectProblem(
     () => ownerMachine.members.replaceRole("missing-user", { role: "editor" }),
-    404,
-    "not_found",
+    409,
+    "invite_required",
   );
   await expectProblem(
-    () => ownerMachine.members.replaceRole(member.id, { role: "owner" }),
+    () => ownerMachine.members.replaceRole(owner.id, { role: "editor" }),
     409,
     "role_not_replaceable",
   );

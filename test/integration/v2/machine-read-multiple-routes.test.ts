@@ -5,27 +5,24 @@
 import assert from "node:assert/strict";
 import type { MachineFilePath } from "../../../src/index.js";
 import { expectFileError } from "./assertions.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK read-multiple hydration ${Date.now()}`,
     }),
   );
-  const files = client.machine(created.id).files;
+  const machine = client.machine(created.id);
+  const files = machine.files;
+  await machine.collections.create("settings", {
+    fields: [{ name: "hydration", type: { kind: "string" } }],
+  });
   const binaryPath: MachineFilePath = "/rool-drive/read-multiple/binary.bin";
-  const spacePath: MachineFilePath = "/space/read-multiple/settings.json";
+  const spacePath: MachineFilePath = "/space/settings/read-multiple.json";
   const missingPath: MachineFilePath = "/rool-drive/read-multiple/missing.txt";
   const binary = new Uint8Array([0, 10, 13, 45, 45, 255, 1, 2, 3]);
   const binaryWrite = await files.write(binaryPath, binary, {
@@ -35,13 +32,17 @@ async function main(): Promise<void> {
   const spaceWrite = await files.write(
     spacePath,
     JSON.stringify({ hydration: "batch" }),
-    { contentType: "application/json", createParents: true },
+    { contentType: "application/json" },
   );
 
   console.log(
     "Hydrating binary, structured, and missing files in one REPORT...",
   );
-  const results = await files.readMultiple([binaryPath, spacePath, missingPath]);
+  const results = await files.readMultiple([
+    binaryPath,
+    spacePath,
+    missingPath,
+  ]);
   assert.equal(results.length, 3);
   const binaryResult = results[0];
   assert(binaryResult?.ok);

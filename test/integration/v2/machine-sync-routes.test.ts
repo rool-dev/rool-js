@@ -5,21 +5,17 @@
 import assert from "node:assert/strict";
 import type {
   MachineFilePath,
-  MachineFileTreeChange,
 } from "../../../src/index.js";
-import { createTestAuth } from "./auth.js";
 import {
-  API_URL,
-  createProxiedFetch,
+  createCheckedFetch,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
   waitForFileTree,
+  observeDirectory,
 } from "./harness.js";
 
-const auth = createTestAuth(API_URL, "primary");
-const proxiedFetch = createProxiedFetch();
+const checkedFetch = createCheckedFetch();
 let beforeInvalidIncrementalSync: (() => Promise<void>) | null = null;
 let initialSyncRequests = 0;
 
@@ -44,48 +40,18 @@ const syncFetch: typeof fetch = async (input, init) => {
     );
   }
 
-  return proxiedFetch(input, { ...init, body });
+  return checkedFetch(input, { ...init, body });
 };
 
 const client = createTestClient("primary", syncFetch);
 const machineCleanup = new MachineCleanup(client);
 
 async function runGuest(machineId: string, command: string): Promise<void> {
-  const response = await fetch(`${API_URL}/graphql`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${await auth.getAccessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      query: `mutation SyncGuestWrite($machineId: String!, $command: String!) {
-        spaceExec(spaceId: $machineId, command: $command) {
-          stdout
-          stderr
-          exitCode
-        }
-      }`,
-      variables: { machineId, command },
-    }),
-  });
-  const body = (await response.json()) as {
-    data?: {
-      spaceExec: { stdout: string; stderr: string; exitCode: number };
-    };
-    errors?: { message: string }[];
-  };
-  assert.equal(response.status, 200);
-  assert.equal(body.errors, undefined, body.errors?.[0]?.message);
-  assert.equal(
-    body.data?.spaceExec.exitCode,
-    0,
-    body.data?.spaceExec.stderr || body.data?.spaceExec.stdout,
-  );
+  const result = await client.machine(machineId).exec({ command });
+  assert.equal(result.exitCode, 0, result.stderr || result.stdout);
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK reactive synchronization ${Date.now()}`,
@@ -99,9 +65,8 @@ async function main(): Promise<void> {
   const reconciledPath: MachineFilePath = `/rool-drive/${namespace}/reconciled.txt`;
   const davPath: MachineFilePath = `/rool-drive/${namespace}/dav.txt`;
   const guestPath: MachineFilePath = `/rool-drive/${namespace}/guest.txt`;
-  const changes: MachineFileTreeChange[] = [];
-  files.tree.subscribe((change) => changes.push(change));
 
+  await files.createDirectory(`/rool-drive/${namespace}`);
   console.log("Watching one SDK-owned file tree and ETag cache...");
   beforeInvalidIncrementalSync = async () => {
     await files.write(reconciledPath, "created before token invalidation", {
@@ -109,33 +74,23 @@ async function main(): Promise<void> {
       contentType: "text/plain",
     });
   };
-  await files.watch();
-  assert.equal(files.isWatching, true);
-  assert.deepEqual(
-    files.tree.list().map((entry) => entry.path),
-    ["/rool-drive", "/space"],
-  );
-
-  console.log("Reconciling the complete tree after token invalidation...");
+  const view = observeDirectory(files, `/rool-drive/${namespace}`);
+  console.log("Reconciling the loaded directory after token invalidation...");
   await waitForFileTree(
     files,
-    () => files.tree.get(reconciledPath) !== undefined,
+    () => view.get(reconciledPath) !== undefined,
   );
   assert(
     initialSyncRequests >= 2,
     "invalid token did not trigger initial sync",
-  );
-  assert(
-    changes.filter((change) => change.reset).length >= 2,
-    "file tree was not atomically reconciled after invalidation",
   );
 
   console.log("Applying DAV changes through the long-poll sync loop...");
   const written = await files.write(davPath, "written through DAV", {
     contentType: "text/plain",
   });
-  await waitForFileTree(files, () => files.tree.etag(davPath) === written.etag);
-  assert.equal(files.tree.get(davPath)?.etag, written.etag);
+  await waitForFileTree(files, () => view.etag(davPath) === written.etag);
+  assert.equal(view.get(davPath)?.etag, written.etag);
 
   console.log(
     "Applying guest-created and guest-deleted files to the same tree...",
@@ -147,21 +102,19 @@ async function main(): Promise<void> {
   await waitForFileTree(
     files,
     () =>
-      files.tree.get(guestPath) !== undefined &&
-      files.tree.get(davPath) === undefined,
+      view.get(guestPath) !== undefined &&
+      view.get(davPath) === undefined,
   );
-  assert.equal(files.tree.get(guestPath)?.kind, "file");
+  assert.equal(view.get(guestPath)?.kind, "file");
   assert.deepEqual(
-    files.tree
-      .list(`/rool-drive/${namespace}`)
+    view.current.entries
       .map((entry) => entry.path)
       .sort(),
     [guestPath, reconciledPath].sort(),
   );
-  assert.equal(files.watchError, null);
+  assert.equal(view.current.error, null);
 
-  files.unwatch();
-  assert.equal(files.isWatching, false);
+  view.stop();
   console.log("\n✅ SDK reactive synchronization smoke tests passed.");
 }
 

@@ -2,7 +2,7 @@
 title: Rool SDK
 ---
 
-<p><code>v5.6.0</code></p>
+<p><code>v6.0.0</code></p>
 
 <p align="center" class="sdk-brand"><a href="https://rool.dev"><img class="sdk-brand-logo" src="/sdk-assets/rool-logo.svg" alt="Rool logo" width="44" height="44"><picture><source media="(prefers-color-scheme: dark)" srcset="/sdk-assets/rool-wordmark-dark.svg"><img class="sdk-brand-wordmark" src="/sdk-assets/rool-wordmark.svg" alt="Rool" width="128"></picture></a></p>
 
@@ -128,7 +128,7 @@ Collections can power task lists, catalogues, contact records, or a memory view 
 ## What the SDK handles
 
 - **Machines:** create, configure, duplicate, checkpoint, share, and delete VMs.
-- **Files:** upload, stream, move, and watch files under `/space` and `/rool-drive`.
+- **Files:** upload, stream, move, and watch files under `/space`, `/rool-drive`, and accessible `/home` directories.
 - **Conversations:** set instructions, keep history, attach machine files, stream runs, and request structured output.
 - **Live state:** learn when account data changes, keep a file tree current, and stream conversation updates.
 - **Shared app data:** define records that apps, the agent, and programs inside the machine can all read and edit.

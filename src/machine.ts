@@ -198,6 +198,7 @@ export class RoolMachine {
   readonly machineImage: MachineImageSelectionApi;
 
   private readonly path: string;
+  private readonly disposeFiles: () => void;
 
   constructor(
     readonly id: string,
@@ -206,12 +207,11 @@ export class RoolMachine {
     if (!id) throw new Error("machineId is required");
 
     this.path = `/v2/machines/${encodeURIComponent(id)}`;
-    this.files = createMachineFiles(id, transport.send);
+    const files = createMachineFiles(id, transport.send);
+    this.files = files;
+    this.disposeFiles = () => files.dispose();
     this.conversations = new MachineConversations(id, this.path, transport);
-    const structured = createMachineStructuredApis(
-      this.files,
-      () => this.files.isWatching,
-    );
+    const structured = createMachineStructuredApis(this.files);
     this.metadata = new MachineMetadataClient(this.path, transport);
     this.collections = structured.collections;
     this.objects = structured.objects;
@@ -336,7 +336,7 @@ export class RoolMachine {
 
   async delete(): Promise<void> {
     await this.transport.request(this.path, { method: "DELETE" });
-    this.files.unwatch();
+    this.disposeFiles();
     this.transport.deleted();
   }
 
@@ -348,10 +348,13 @@ export class RoolMachine {
     });
   }
 
-  /** Change a team machine's type, as an admin of its paying account.
-   *  It boots with the new type next time; a running machine is stopped.
-   *  Returns a summary for machine members, or nothing for non-member admins. */
-  async setType(type: string): Promise<MachineSummary | void> {
+  /** Rent the machine at a type, or with null make it one of its plan's free
+   *  machines, as an admin of its account. Null fails with
+   *  `machine_limit_exceeded` when the plan has no free machine left, and
+   *  with `invalid_machine_type` on an account with no plan. It boots that
+   *  way next time; a running machine is stopped. Returns a summary for
+   *  machine members, or nothing for non-member admins. */
+  async setType(type: string | null): Promise<MachineSummary | void> {
     const response = await this.transport.request(`${this.path}/type`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },

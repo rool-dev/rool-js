@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 const client = createTestClient();
 const cleanup = new MachineCleanup(client);
 async function main() {
-  await requireLocalProxy();
   const created = cleanup.track(
     await client.createMachine({ name: `SDK search ${Date.now()}` }),
   );
   const machine = client.machine(created.id);
-  const path = "/rool-drive/search-fixture.txt";
+  const path = "/rool-drive/budget-note.txt";
   await machine.files.write(path, "The R&D searchfixture budget is approved.");
   const page = await machine.search({
     query: "R&D searchfixture",

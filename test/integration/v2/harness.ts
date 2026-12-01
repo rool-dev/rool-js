@@ -4,36 +4,17 @@ import {
   RoolProblem,
   roolSdkVersion,
   type MachineFiles,
+  type MachineFilePath,
+  type MachineDirectoryView,
 } from "../../../src/index.js";
 import { createTestAuth, type TestAuthProfile } from "./auth.js";
 
 export const API_URL = (
   process.env.ROOL_TEST_API_URL ?? "http://localhost:1357"
 ).replace(/\/+$/, "");
-export const PROXY_URL = (
-  process.env.ROOL_TEST_PROXY_URL ?? "http://localhost:8080"
-).replace(/\/+$/, "");
 
-function requestUrl(input: RequestInfo | URL): URL {
-  return new URL(
-    typeof input === "string" || input instanceof URL ? input : input.url,
-  );
-}
-
-export function createProxiedFetch(authenticated = true): typeof fetch {
+export function createCheckedFetch(authenticated = true): typeof fetch {
   return (input, init) => {
-    const url = requestUrl(input);
-    const segments = url.pathname.split("/").filter(Boolean);
-    const isMachineRoute =
-      segments[0] === "v2" &&
-      segments[1] === "machines" &&
-      segments.length >= 3;
-    if (isMachineRoute) {
-      const proxyUrl = new URL(PROXY_URL);
-      url.protocol = proxyUrl.protocol;
-      url.host = proxyUrl.host;
-    }
-
     const headers = new Headers(init?.headers);
     assert.equal(headers.get("X-Rool-SDK-Name"), "@rool-dev/sdk");
     assert.equal(headers.get("X-Rool-SDK-Version"), roolSdkVersion);
@@ -42,13 +23,13 @@ export function createProxiedFetch(authenticated = true): typeof fetch {
     } else {
       assert.equal(headers.has("Authorization"), false);
     }
-    return fetch(url, { ...init, headers });
+    return fetch(input, { ...init, headers });
   };
 }
 
 export function createTestClient(
   profile: TestAuthProfile | null = "primary",
-  fetchRequest = createProxiedFetch(profile !== null),
+  fetchRequest = createCheckedFetch(profile !== null),
 ): RoolClient {
   const auth = profile ? createTestAuth(API_URL, profile) : null;
   return new RoolClient({
@@ -57,13 +38,6 @@ export function createTestClient(
     onAuthInvalidated: auth?.logout,
     fetch: fetchRequest,
   });
-}
-
-export async function requireLocalProxy(): Promise<void> {
-  const health = await fetch(`${PROXY_URL}/health`).catch(() => null);
-  if (health?.status !== 200) {
-    throw new Error(`The local rool-proxy is not available at ${PROXY_URL}`);
-  }
 }
 
 export class MachineCleanup {
@@ -83,7 +57,6 @@ export class MachineCleanup {
   async cleanup(): Promise<void> {
     for (const machineId of [...this.machineIds]) {
       const machine = this.client.machine(machineId);
-      machine.files.unwatch();
       try {
         await machine.delete();
       } catch (error) {
@@ -95,30 +68,27 @@ export class MachineCleanup {
   }
 }
 
+export function observeDirectory(files: MachineFiles, path: MachineFilePath, options: { recursive?: boolean } = {}) {
+  let current: MachineDirectoryView = { directory: null, entries: [], loading: true, error: null };
+  const stop = files.watchDirectory(path, view => { current = view; }, options);
+  return {
+    stop,
+    get current() { return current; },
+    get(path: MachineFilePath) { return current.directory?.path === path ? current.directory : current.entries.find(entry => entry.path === path); },
+    etag(path: MachineFilePath) { return this.get(path)?.etag; },
+  };
+}
+
 export async function waitForFileTree(
-  files: MachineFiles,
+  _files: MachineFiles,
   predicate: () => boolean,
   timeoutMs = 15_000,
 ): Promise<void> {
-  if (predicate()) return;
-
-  await new Promise<void>((resolve, reject) => {
-    let unsubscribe = () => {};
-    const timeout = setTimeout(() => {
-      unsubscribe();
-      reject(new Error("Timed out waiting for the machine file tree"));
-    }, timeoutMs);
-    const finish = () => {
-      clearTimeout(timeout);
-      unsubscribe();
-      resolve();
-    };
-
-    unsubscribe = files.tree.subscribe(() => {
-      if (predicate()) finish();
-    });
-    if (predicate()) finish();
-  });
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error("Timed out waiting for a file view");
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
 }
 
 export function runSmokeTest(

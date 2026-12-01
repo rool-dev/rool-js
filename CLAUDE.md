@@ -21,6 +21,8 @@ pnpm test:v2
 pnpm docs:build
 ```
 
+`pnpm test:v2` runs against a local server. Copy `.env.example` to `.env`, set the auth URL, and run `pnpm test:v2:login` once: it logs in two different throwaway accounts, a primary and a member.
+
 Use `pnpm release <version>` to prepare a release; pushing the resulting tag publishes it.
 
 The README is duplicated into `docs/src/content/docs/index.md`. Do not edit that generated file.

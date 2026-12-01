@@ -6,23 +6,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { assertIsoDate, expectProblem } from "./assertions.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   console.log("Every plan says whether it includes editing machine images...");
-  const { plans } = await client.getPlans();
+  const { plans } = await client.getPricing();
   for (const plan of plans) {
-    assert.equal(typeof plan.machineImages, "boolean");
+    assert.equal(typeof plan.freeMachines.machineImages, "boolean");
   }
 
   console.log("An account lists its machine images...");
@@ -47,7 +40,15 @@ async function main(): Promise<void> {
   const listed = await client.hub.machineImages.list();
   for (const image of listed) {
     assertIsoDate(image.publishedAt);
-    assert.equal((await client.hub.machineImages.getBySlug(image.publisher.handle, image.slug)).id, image.id);
+    assert.equal(
+      (
+        await client.hub.machineImages.getBySlug(
+          image.publisher.handle,
+          image.slug,
+        )
+      ).id,
+      image.id,
+    );
     const icon = await fetch(client.hub.machineImages.iconUrl(image.id));
     assert.equal(icon.status, image.hasIcon ? 200 : 404);
   }

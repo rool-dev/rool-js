@@ -9,20 +9,17 @@ import {
   type CollectionDef,
   type RoolObjectPath,
 } from "../../../src/index.js";
-import { createTestAuth } from "./auth.js";
 import { expectFileError } from "./assertions.js";
 import {
-  API_URL,
-  createProxiedFetch,
+  createCheckedFetch,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
   waitForFileTree,
+  observeDirectory,
 } from "./harness.js";
 
-const auth = createTestAuth(API_URL, "primary");
-const proxiedFetch = createProxiedFetch();
+const checkedFetch = createCheckedFetch();
 let concurrentWritePath: string | null = null;
 let concurrentDeletePath: string | null = null;
 
@@ -37,7 +34,7 @@ const conflictFetch: typeof fetch = async (input, init) => {
   ) {
     concurrentWritePath = null;
     const headers = new Headers(init.headers);
-    const response = await proxiedFetch(input, {
+    const response = await checkedFetch(input, {
       ...init,
       headers,
       body: JSON.stringify({ title: "Concurrent version", done: false }),
@@ -52,7 +49,7 @@ const conflictFetch: typeof fetch = async (input, init) => {
     concurrentDeletePath = null;
     const headers = new Headers(init.headers);
     headers.set("Content-Type", "application/json");
-    const response = await proxiedFetch(input, {
+    const response = await checkedFetch(input, {
       ...init,
       method: "PUT",
       headers,
@@ -63,48 +60,18 @@ const conflictFetch: typeof fetch = async (input, init) => {
     });
     assert.equal(response.status, 204);
   }
-  return proxiedFetch(input, init);
+  return checkedFetch(input, init);
 };
 
 const client = createTestClient("primary", conflictFetch);
 const machineCleanup = new MachineCleanup(client);
 
 async function runGuest(machineId: string, command: string): Promise<void> {
-  const response = await fetch(`${API_URL}/graphql`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${await auth.getAccessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      query: `mutation StructuredGuestWrite($machineId: String!, $command: String!) {
-        spaceExec(spaceId: $machineId, command: $command) {
-          stdout
-          stderr
-          exitCode
-        }
-      }`,
-      variables: { machineId, command },
-    }),
-  });
-  const body = (await response.json()) as {
-    data?: {
-      spaceExec: { stdout: string; stderr: string; exitCode: number };
-    };
-    errors?: { message: string }[];
-  };
-  assert.equal(response.status, 200);
-  assert.equal(body.errors, undefined, body.errors?.[0]?.message);
-  assert.equal(
-    body.data?.spaceExec.exitCode,
-    0,
-    body.data?.spaceExec.stderr || body.data?.spaceExec.stdout,
-  );
+  const result = await client.machine(machineId).exec({ command });
+  assert.equal(result.exitCode, 0, result.stderr || result.stdout);
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const created = machineCleanup.track(
     await client.createMachine({
       name: `SDK structured machine state ${Date.now()}`,
@@ -112,7 +79,9 @@ async function main(): Promise<void> {
   );
   const machine = client.machine(created.id);
   assert.deepEqual(await machine.metadata.get(), {});
-  await machine.files.watch();
+  const view = observeDirectory(machine.files, "/space", { recursive: true });
+  await waitForFileTree(machine.files, () => !view.current.loading);
+  await machine.files.list("/space", { recursive: true });
 
   console.log("Setting structured machine metadata keys...");
   const viewport = { x: 10, y: 20, zoom: 1.5 };
@@ -153,7 +122,7 @@ async function main(): Promise<void> {
   await waitForFileTree(
     machine.files,
     () =>
-      machine.files.tree.etag("/space/task/.schema.json") === collection.etag,
+      view.etag("/space/task/.schema.json") === collection.etag,
   );
   assert.deepEqual(await machine.collections.list(), [collection]);
 
@@ -177,9 +146,9 @@ async function main(): Promise<void> {
   );
   await waitForFileTree(
     machine.files,
-    () => machine.files.tree.get(firstPath) !== undefined,
+    () => view.get(firstPath) !== undefined,
   );
-  assert.deepEqual(machine.objects.list({ collection: "task" }), [firstPath]);
+  assert.deepEqual(await machine.objects.list({ collection: "task" }), [firstPath]);
   const hydrated = await machine.objects.getMultiple([
     firstPath,
     missingPath,
@@ -236,8 +205,8 @@ async function main(): Promise<void> {
   await waitForFileTree(
     machine.files,
     () =>
-      machine.files.tree.get(firstPath) === undefined &&
-      machine.files.tree.get(renamedPath) !== undefined,
+      view.get(firstPath) === undefined &&
+      view.get(renamedPath) !== undefined,
   );
 
   console.log("Consuming a guest-created object through the same file tree...");
@@ -248,14 +217,14 @@ async function main(): Promise<void> {
   );
   await waitForFileTree(
     machine.files,
-    () => machine.files.tree.get(guestPath) !== undefined,
+    () => view.get(guestPath) !== undefined,
   );
   assert.deepEqual((await machine.objects.get(guestPath))?.body, {
     title: "Guest task",
     done: false,
     priority: 3,
   });
-  assert.deepEqual(machine.objects.list({ collection: "task" }), [
+  assert.deepEqual(await machine.objects.list({ collection: "task" }), [
     guestPath,
     renamedPath,
   ]);
@@ -292,11 +261,11 @@ async function main(): Promise<void> {
   assert.equal(await machine.collections.get("task"), undefined);
   await waitForFileTree(
     machine.files,
-    () => machine.files.tree.get("/space/task") === undefined,
+    () => view.get("/space/task") === undefined,
   );
-  assert.deepEqual(machine.objects.list({ collection: "task" }), []);
-  assert.equal(machine.files.watchError, null);
-  machine.files.unwatch();
+  assert.deepEqual(await machine.objects.list({ collection: "task" }), []);
+  assert.equal(view.current.error, null);
+  view.stop();
 
   console.log("\n✅ SDK structured machine state smoke tests passed.");
 }

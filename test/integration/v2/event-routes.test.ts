@@ -8,12 +8,7 @@ import type {
   UserAppData,
   UserProfile,
 } from "../../../src/index.js";
-import {
-  createTestClient,
-  MachineCleanup,
-  requireLocalProxy,
-  runSmokeTest,
-} from "./harness.js";
+import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const USER_APP_DATA_KEY = "__sdk_event_smoke__";
 const ownerClient = createTestClient("primary");
@@ -71,7 +66,8 @@ async function nextNonAccountEvent(
 ): Promise<RoolClientEvent> {
   for (;;) {
     const event = await events.next();
-    if (event.type !== "account_changed") return event;
+    if (event.type !== "account_changed" && event.type !== "acl_changed")
+      return event;
   }
 }
 
@@ -91,8 +87,6 @@ function assertMachineEvent(
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const ownerEvents = eventQueue((listener) =>
     ownerClient.events.subscribe(listener),
   );

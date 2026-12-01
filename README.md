@@ -122,7 +122,7 @@ Collections can power task lists, catalogues, contact records, or a memory view 
 ## What the SDK handles
 
 - **Machines:** create, configure, duplicate, checkpoint, share, and delete VMs.
-- **Files:** upload, stream, move, and watch files under `/space` and `/rool-drive`.
+- **Files:** upload, stream, move, and watch files under `/space`, `/rool-drive`, and accessible `/home` directories.
 - **Conversations:** set instructions, keep history, attach machine files, stream runs, and request structured output.
 - **Live state:** learn when account data changes, keep a file tree current, and stream conversation updates.
 - **Shared app data:** define records that apps, the agent, and programs inside the machine can all read and edit.

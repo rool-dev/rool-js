@@ -1,7 +1,7 @@
-import { RoolAuthUnavailableError } from "./auth-base.js";
+import { FileWatches, type SyncReport, type SyncUpdate } from "./file-watch.js";
 
-export type MachineFilePath =
-  "/space" | `/space/${string}` | "/rool-drive" | `/rool-drive/${string}`;
+/* Absolute machine path. */
+export type MachineFilePath = `/${string}`;
 export type MachineFileRange =
   { start: number; end?: number } | { suffixLength: number };
 
@@ -26,10 +26,10 @@ interface MachineFileInfoBase {
 
 export type MachineFileInfo =
   | (MachineFileInfoBase & {
-      kind: "file";
-      size: number;
-      contentType: string;
-    })
+    kind: "file";
+    size: number;
+    contentType: string;
+  })
   | (MachineFileInfoBase & { kind: "directory" });
 
 export interface MachineFileCapabilities {
@@ -55,28 +55,32 @@ export interface MachineFileReadOptions {
   ifModifiedSince?: string;
   ifUnmodifiedSince?: string;
   ifRange?: string;
+  /** Fail with "not found" when any part of the path is a symbolic link. */
+  noFollow?: boolean;
   signal?: AbortSignal;
 }
 
 export interface MachineFileReadMultipleOptions {
+  /** Report a path as not found when any part of it is a symbolic link. */
+  noFollow?: boolean;
   signal?: AbortSignal;
 }
 
 export type MachineFileReadResult =
   | {
-      ok: true;
-      path: MachineFilePath;
-      status: 200;
-      etag: string;
-      contentType: string;
-      size: number;
-      body: Uint8Array;
-    }
+    ok: true;
+    path: MachineFilePath;
+    status: 200;
+    etag: string;
+    contentType: string;
+    size: number;
+    body: Uint8Array;
+  }
   | {
-      ok: false;
-      path: MachineFilePath;
-      status: number;
-    };
+    ok: false;
+    path: MachineFilePath;
+    status: number;
+  };
 
 export interface MachineFileUploadProgress {
   transferredBytes: number;
@@ -151,32 +155,27 @@ export interface MachineFileTransferResult {
   overwritten: boolean;
 }
 
-export interface MachineFileTreeChange {
-  reset: boolean;
-  changed: MachineFilePath[];
-  deleted: MachineFilePath[];
+export interface MachineFileView {
+  /** Null means absent only once loading is false and error is null. */
+  readonly entry: MachineFileInfo | null;
+  readonly loading: boolean;
+  readonly error: unknown;
 }
 
-export interface MachineFileTreeListOptions {
+export interface MachineDirectoryView {
+  readonly directory: MachineFileInfo | null;
+  readonly entries: readonly MachineFileInfo[];
+  readonly loading: boolean;
+  readonly error: unknown;
+}
+
+export interface MachineDirectoryWatchOptions {
   recursive?: boolean;
 }
 
-export interface MachineFileTree {
-  get(path: MachineFilePath): MachineFileInfo | undefined;
-  etag(path: MachineFilePath): string | undefined;
-  list(
-    path?: MachineFilePath,
-    options?: MachineFileTreeListOptions,
-  ): MachineFileInfo[];
-  subscribe(listener: (change: MachineFileTreeChange) => void): () => void;
-}
-
 export interface MachineFiles {
-  readonly tree: MachineFileTree;
-  readonly isWatching: boolean;
-  readonly watchError: unknown;
-  watch(): Promise<void>;
-  unwatch(): void;
+  watchFile(path: MachineFilePath, listener: (view: MachineFileView) => void): () => void;
+  watchDirectory(path: MachineFilePath, listener: (view: MachineDirectoryView) => void, options?: MachineDirectoryWatchOptions): () => void;
   href(path?: MachineFilePath): string;
   options(path?: MachineFilePath): Promise<MachineFileCapabilities>;
   /** @deprecated Use `machine.getStorage()`, which also reports the plan and a per-area breakdown. */
@@ -228,19 +227,6 @@ type FileRequest = (
   init?: MachineFileRequestInit,
   onUploadProgress?: (progress: MachineFileUploadProgress) => void,
 ) => Promise<Response>;
-type SyncUpdate = {
-  path: MachineFilePath;
-  info: MachineFileInfo | null;
-};
-type SyncReport =
-  | { status: "ok"; token: string; updates: SyncUpdate[] }
-  | { status: "invalid" };
-
-const SYNC_WAIT_SECONDS = 30;
-const SYNC_RETRY_MAX_MS = 5_000;
-// See events.ts: auth failures need a sign-in or auth-server recovery, so the
-// sync loop backs off much further for them than for transient errors.
-const SYNC_AUTH_RETRY_MS = 60_000;
 const DELETE_MULTIPLE_CONCURRENCY = 8;
 
 const FILE_PROPERTIES = `
@@ -277,7 +263,7 @@ function syncCollectionBody(token?: string): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <d:sync-collection xmlns:d="DAV:">
   ${token ? `<d:sync-token>${encodeXml(token)}</d:sync-token>` : ""}
-  <d:sync-level>infinite</d:sync-level>
+  <d:sync-level>${token ? "infinite" : "1"}</d:sync-level>
   <d:prop>${FILE_PROPERTIES}
   </d:prop>
 </d:sync-collection>`;
@@ -299,146 +285,48 @@ export class RoolFileError extends Error {
   }
 }
 
-class SyncedMachineFileTree implements MachineFileTree {
-  private entries = new Map<MachineFilePath, MachineFileInfo>();
-  private readonly listeners = new Set<
-    (change: MachineFileTreeChange) => void
-  >();
-
-  get(path: MachineFilePath): MachineFileInfo | undefined {
-    const info = this.entries.get(path);
-    return info ? cloneFileInfo(info) : undefined;
-  }
-
-  etag(path: MachineFilePath): string | undefined {
-    return this.entries.get(path)?.etag;
-  }
-
-  list(
-    path?: MachineFilePath,
-    options: MachineFileTreeListOptions = {},
-  ): MachineFileInfo[] {
-    const entries = [...this.entries.values()].filter((entry) => {
-      if (!path) {
-        return options.recursive || parentPath(entry.path) === undefined;
-      }
-      if (entry.path === path || !entry.path.startsWith(`${path}/`)) {
-        return false;
-      }
-      return options.recursive || parentPath(entry.path) === path;
-    });
-    return entries
-      .sort((left, right) => left.path.localeCompare(right.path))
-      .map(cloneFileInfo);
-  }
-
-  subscribe(listener: (change: MachineFileTreeChange) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
-  reconcile(nextEntries: MachineFileInfo[]): void {
-    const next = new Map(
-      nextEntries.map((entry) => [entry.path, cloneFileInfo(entry)]),
-    );
-    const changed = nextEntries
-      .filter((entry) => !sameFileInfo(this.entries.get(entry.path), entry))
-      .map((entry) => entry.path);
-    const deleted = [...this.entries.keys()].filter((path) => !next.has(path));
-    this.entries = next;
-    this.emit({ reset: true, changed, deleted });
-  }
-
-  apply(updates: SyncUpdate[]): void {
-    const changed = new Set<MachineFilePath>();
-    const deleted = new Set<MachineFilePath>();
-
-    for (const update of updates) {
-      if (update.info) {
-        if (!sameFileInfo(this.entries.get(update.path), update.info)) {
-          this.entries.set(update.path, cloneFileInfo(update.info));
-          changed.add(update.path);
-        }
-        continue;
-      }
-
-      for (const existingPath of [...this.entries.keys()]) {
-        const isDeletedPath =
-          existingPath === update.path ||
-          existingPath.startsWith(`${update.path}/`);
-        if (!isDeletedPath) continue;
-        this.entries.delete(existingPath);
-        changed.delete(existingPath);
-        deleted.add(existingPath);
-      }
-    }
-
-    if (changed.size === 0 && deleted.size === 0) return;
-    this.emit({
-      reset: false,
-      changed: [...changed],
-      deleted: [...deleted],
-    });
-  }
-
-  private emit(change: MachineFileTreeChange): void {
-    for (const listener of this.listeners) listener(change);
-  }
-}
-
 class SyncedMachineFiles implements MachineFiles {
-  readonly tree: MachineFileTree;
-
-  private readonly syncedTree = new SyncedMachineFileTree();
-  private watchController: AbortController | null = null;
-  private startingWatch: Promise<void> | null = null;
-  private syncToken: string | null = null;
-  private currentSyncError: unknown = null;
+  private readonly watches = new FileWatches(
+    (path, depth, signal) => this.propfind(path, depth, signal),
+    (token, signal, wait) => this.syncCollection(token, signal, wait),
+  );
+  private readonly request: FileRequest;
 
   constructor(
     private readonly machineId: string,
-    private readonly request: FileRequest,
+    request: FileRequest,
   ) {
     if (!machineId) throw new Error("machineId is required");
-    this.tree = this.syncedTree;
+    this.request = (path, init, onUploadProgress) => {
+      if (path !== this.href()) return request(path, init, onUploadProgress);
+      // TODO: Remove this compatibility preference once the backend no longer needs it.
+      const headers = new Headers(init?.headers);
+      headers.set("Prefer", [headers.get("Prefer"), "rool-include-home"].filter(Boolean).join(", "));
+      return request(path, { ...init, headers }, onUploadProgress);
+    };
   }
 
-  get isWatching(): boolean {
-    return this.watchController !== null;
+  watchFile(path: MachineFilePath, listener: (view: MachineFileView) => void): () => void {
+    this.href(path);
+    return this.watches.watch(path, "0", (entries, loading, error) => {
+      listener({ entry: entries.find(entry => entry.path === path) ?? null, loading, error });
+    });
   }
 
-  get watchError(): unknown {
-    return this.currentSyncError;
+  watchDirectory(path: MachineFilePath, listener: (view: MachineDirectoryView) => void, options: MachineDirectoryWatchOptions = {}): () => void {
+    this.href(path);
+    return this.watches.watch(path, options.recursive ? "infinity" : "1", (entries, loading, error) => {
+      listener({ directory: entries.find(entry => entry.path === path) ?? null, entries: entries.filter(entry => entry.path !== path), loading, error });
+    });
   }
 
-  async watch(): Promise<void> {
-    if (this.startingWatch) return this.startingWatch;
-    if (this.watchController) return;
-
-    const controller = new AbortController();
-    this.watchController = controller;
-    const startingWatch = this.initializeSync(controller);
-    this.startingWatch = startingWatch;
-    try {
-      await startingWatch;
-    } catch (error) {
-      if (this.watchController === controller) this.watchController = null;
-      controller.abort();
-      throw error;
-    } finally {
-      if (this.startingWatch === startingWatch) this.startingWatch = null;
-    }
-  }
-
-  unwatch(): void {
-    this.watchController?.abort();
-    this.watchController = null;
-    this.syncToken = null;
+  dispose(): void {
+    this.watches.dispose();
   }
 
   href(path?: MachineFilePath): string {
     const prefix = `/v2/machines/${encodeURIComponent(this.machineId)}/dav`;
-    if (!path) return prefix;
+    if (path === undefined || path === "/") return prefix;
     return `${prefix}/${encodeFilePath(path)}`;
   }
 
@@ -491,6 +379,7 @@ class SyncedMachineFiles implements MachineFiles {
     const headers = conditionHeaders(options);
     if (options.range) headers.set("Range", rangeHeader(options.range));
     if (options.ifRange) headers.set("If-Range", options.ifRange);
+    if (options.noFollow) headers.set("Rool-No-Follow", "1");
     const response = await this.request(this.href(path), {
       method: "GET",
       headers,
@@ -507,7 +396,10 @@ class SyncedMachineFiles implements MachineFiles {
     if (paths.length === 0) return [];
     const response = await this.request(this.href(), {
       method: "REPORT",
-      headers: { "Content-Type": "application/xml; charset=utf-8" },
+      headers: {
+        "Content-Type": "application/xml; charset=utf-8",
+        ...(options.noFollow ? { "Rool-No-Follow": "1" } : {}),
+      },
       body: readMultipleBody(paths.map((path) => this.href(path))),
       signal: options.signal,
     });
@@ -536,9 +428,7 @@ class SyncedMachineFiles implements MachineFiles {
   ): Promise<MachineFileInfo[]> {
     const depth = options.recursive ? "infinity" : "1";
     const entries = await this.propfind(path, depth, options.signal);
-    return path
-      ? entries.filter((candidate) => candidate.path !== path)
-      : entries;
+    return entries.filter((candidate) => candidate.path !== (path ?? "/"));
   }
 
   async write(
@@ -642,69 +532,6 @@ class SyncedMachineFiles implements MachineFiles {
     return this.transfer("COPY", source, destination, options, depth);
   }
 
-  private async initializeSync(controller: AbortController): Promise<void> {
-    const report = await this.syncCollection(undefined, controller.signal);
-    if (report.status === "invalid") {
-      throw new Error("Initial sync-collection returned an invalid token");
-    }
-    if (controller.signal.aborted) return;
-
-    this.syncedTree.reconcile(
-      report.updates.flatMap((update) => (update.info ? [update.info] : [])),
-    );
-    this.syncToken = report.token;
-    this.currentSyncError = null;
-    void this.runSyncLoop(controller);
-  }
-
-  private async runSyncLoop(controller: AbortController): Promise<void> {
-    let retryMs = 250;
-
-    while (this.watchController === controller && !controller.signal.aborted) {
-      try {
-        const token = this.syncToken;
-        if (!token) throw new Error("Machine file sync token is missing");
-        let report = await this.syncCollection(
-          token,
-          controller.signal,
-          SYNC_WAIT_SECONDS,
-        );
-        if (report.status === "invalid") {
-          report = await this.syncCollection(undefined, controller.signal);
-          if (report.status === "invalid") {
-            throw new Error(
-              "Initial sync-collection returned an invalid token",
-            );
-          }
-          if (controller.signal.aborted) return;
-          this.syncedTree.reconcile(
-            report.updates.flatMap((update) =>
-              update.info ? [update.info] : [],
-            ),
-          );
-        } else {
-          if (controller.signal.aborted) return;
-          this.syncedTree.apply(report.updates);
-        }
-
-        this.syncToken = report.token;
-        this.currentSyncError = null;
-        retryMs = 250;
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        this.currentSyncError = error;
-        const authShaped =
-          error instanceof RoolAuthUnavailableError ||
-          (error instanceof RoolFileError && error.status === 401);
-        await abortableDelay(
-          authShaped ? SYNC_AUTH_RETRY_MS : retryMs,
-          controller.signal,
-        );
-        retryMs = Math.min(retryMs * 2, SYNC_RETRY_MAX_MS);
-      }
-    }
-  }
-
   private async syncCollection(
     token: string | undefined,
     signal: AbortSignal,
@@ -712,7 +539,7 @@ class SyncedMachineFiles implements MachineFiles {
   ): Promise<SyncReport> {
     const headers = new Headers({
       "Content-Type": "application/xml; charset=utf-8",
-      Depth: "infinity",
+      Depth: token ? "infinity" : "1",
     });
     if (waitSeconds !== undefined) {
       headers.set("Prefer", `wait=${waitSeconds}`);
@@ -781,16 +608,13 @@ class SyncedMachineFiles implements MachineFiles {
 export function createMachineFiles(
   machineId: string,
   request: FileRequest,
-): MachineFiles {
+): MachineFiles & { dispose(): void } {
   return new SyncedMachineFiles(machineId, request);
 }
 
 function encodeFilePath(path: MachineFilePath): string {
-  const isSpacePath = path === "/space" || path.startsWith("/space/");
-  const isDrivePath = path === "/rool-drive" || path.startsWith("/rool-drive/");
-  if (!isSpacePath && !isDrivePath) {
-    throw new Error("Machine file paths must be under /space or /rool-drive");
-  }
+  if (!path.startsWith("/")) throw new Error("Machine file paths must be absolute");
+  if (path === "/") return "";
   const segments = path.slice(1).split("/");
   for (const segment of segments) {
     if (
@@ -1166,12 +990,9 @@ function machinePathFromHref(
   }
 
   const pathParts = parts.slice(4);
-  if (pathParts.length === 0) return null;
-  if (pathParts[0] !== "space" && pathParts[0] !== "rool-drive") {
-    throw new Error(`PROPFIND returned an unsupported machine path: ${href}`);
-  }
+  if (pathParts.length === 0) return "/";
   for (const part of pathParts) {
-    if (!part || part === "." || part === ".." || part.includes("/")) {
+    if (!part || part === "." || part === ".." || part.includes("/") || part.includes("\0")) {
       throw new Error(`PROPFIND returned an invalid machine path: ${href}`);
     }
   }
@@ -1242,62 +1063,6 @@ function decodeXml(value: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
-}
-
-function cloneFileInfo(info: MachineFileInfo): MachineFileInfo {
-  return {
-    ...info,
-    access: {
-      currentUser: { ...info.access.currentUser },
-      readableBy: [...info.access.readableBy],
-      writableBy: [...info.access.writableBy],
-    },
-  };
-}
-
-function sameFileInfo(
-  current: MachineFileInfo | undefined,
-  next: MachineFileInfo,
-): boolean {
-  if (!current || current.kind !== next.kind) return false;
-  if (
-    current.etag !== next.etag ||
-    current.name !== next.name ||
-    current.createdAt !== next.createdAt ||
-    current.lastModified !== next.lastModified ||
-    current.ownerId !== next.ownerId ||
-    current.access.currentUser.read !== next.access.currentUser.read ||
-    current.access.currentUser.write !== next.access.currentUser.write ||
-    current.access.readableBy.join("\0") !==
-      next.access.readableBy.join("\0") ||
-    current.access.writableBy.join("\0") !== next.access.writableBy.join("\0")
-  ) {
-    return false;
-  }
-  if (current.kind === "directory" || next.kind === "directory") return true;
-  return current.size === next.size && current.contentType === next.contentType;
-}
-
-function parentPath(path: MachineFilePath): MachineFilePath | undefined {
-  const separator = path.lastIndexOf("/");
-  if (separator === 0) return undefined;
-  return path.slice(0, separator) as MachineFilePath;
-}
-
-async function abortableDelay(
-  milliseconds: number,
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted) return;
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(finish, milliseconds);
-    function finish(): void {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", finish);
-      resolve();
-    }
-    signal.addEventListener("abort", finish, { once: true });
-  });
 }
 
 async function assertStatus(

@@ -12,14 +12,13 @@ import {
   type MachineRunEvent,
 } from "../../../src/index.js";
 import {
-  createProxiedFetch,
+  createCheckedFetch,
   createTestClient,
   MachineCleanup,
-  requireLocalProxy,
   runSmokeTest,
 } from "./harness.js";
 
-const proxiedFetch = createProxiedFetch();
+const checkedFetch = createCheckedFetch();
 const normalConversationId = `sdk-conversation-${Date.now()}`;
 const cancelledConversationId = `sdk-cancel-${Date.now()}`;
 let runPosts = 0;
@@ -37,7 +36,7 @@ const observingFetch: typeof fetch = async (input, init) => {
   const isRun = /\/machines\/[^/]+\/conversations\/[^/]+\/run$/.test(
     url.pathname,
   );
-  const response = await proxiedFetch(input, init);
+  const response = await checkedFetch(input, init);
   if (!isRun) return response;
 
   if (init?.method === "POST") {
@@ -99,8 +98,6 @@ async function promptAndFollow(
 }
 
 async function main(): Promise<void> {
-  await requireLocalProxy();
-
   const account = await client.getUser();
   const created = machineCleanup.track(
     await client.createMachine({ name: `SDK conversation routes ${Date.now()}` }),
@@ -114,9 +111,11 @@ async function main(): Promise<void> {
   for (const model of catalog.models) {
     assert(model.efforts.some((e) => e.id === model.defaultEffort));
   }
-  const lightest = { model: defaultModel.id, effort: defaultModel.efforts[0].id };
+  const lightest = {
+    model: defaultModel.id,
+    effort: defaultModel.efforts[0].id,
+  };
 
-  assert.equal(machine.files.isWatching, false);
 
   console.log("Creating and replacing conversation metadata...");
   const explicit = await machine.createConversation({
@@ -170,7 +169,6 @@ async function main(): Promise<void> {
   assert.notEqual(completed.assistant.finish, "tool_calls");
   assert(turnText(completed.assistant).length > 0);
   assert(events.some((event) => event.type === "completed"));
-  assert.equal(machine.files.isWatching, false);
 
   console.log("Following matching tool calls and results...");
   const toolMarker = `sdk-tool-result-${Date.now()}`;

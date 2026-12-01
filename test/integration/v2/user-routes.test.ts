@@ -17,14 +17,7 @@ import {
 } from "./assertions.js";
 import { API_URL, createTestClient, runSmokeTest } from "./harness.js";
 
-function requiredEnvironment(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
-}
-
 function validateTestApiUrl(): void {
-  requiredEnvironment("ROOL_TEST_API_URL");
   const url = new URL(API_URL);
   const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
   const isSecure = url.protocol === "https:";
@@ -44,7 +37,6 @@ function validateTestApiUrl(): void {
 }
 
 validateTestApiUrl();
-const EXPECTED_USER_ID = requiredEnvironment("ROOL_TEST_USER_ID");
 const USER_APP_DATA_KEYS = [
   "__sdk_user_app_data_smoke_a__",
   "__sdk_user_app_data_smoke_b__",
@@ -102,9 +94,6 @@ async function main(): Promise<void> {
   );
   const user = await client.getUser();
   assertUser(user);
-  if (user.id !== EXPECTED_USER_ID) {
-    throw new Error("Authenticated user does not match ROOL_TEST_USER_ID");
-  }
   const accounts = await client.getAccounts();
   accounts.forEach(assertAccount);
   const home = accounts.find((account) => account.home);
@@ -202,6 +191,24 @@ async function main(): Promise<void> {
   const greeting = await client.getGreeting("en");
   assert(greeting.title);
   assert(greeting.text.startsWith("## "));
+
+  console.log("Reading the pricing, signed in and not...");
+  const pricing = await client.getPricing();
+  assert(["stripe", "apple"].includes(pricing.market.kind));
+  for (const plan of pricing.plans) {
+    assert(plan.credits.start <= plan.credits.cap);
+    assert.equal(typeof plan.freeMachines.count, "number");
+    for (const upgrade of plan.upgrades)
+      assert(pricing.plans.some((p) => p.id === upgrade));
+  }
+  for (const type of pricing.machineTypes)
+    assert.equal(type.monthlyRent.currency, "USD");
+  assert(pricing.dollars.topUp.minUsd < pricing.dollars.topUp.maxUsd);
+  assert(pricing.usage.some((price) => price.kind === "tokens"));
+  assert.deepEqual(
+    (await unauthenticatedClient.getPricing()).usage,
+    pricing.usage,
+  );
 
   console.log("Scheduling and cancelling user deletion...");
   await client.deleteUser();
