@@ -3,6 +3,7 @@ import { RoolProblem } from "./problem.js";
 import type { RoolSession } from "./types.js";
 
 export type RoolUserEvent =
+  | { type: "maintenance"; message: string; timestamp: number }
   | { type: "acl_changed"; timestamp: number }
   | { type: "api_tokens_changed"; accountId: string; timestamp: number }
   | { type: "account_changed"; accountId: string; timestamp: number }
@@ -70,6 +71,7 @@ export function createRoolEvents(transport: RoolEventsTransport): RoolEvents {
 
 class RoolEventPoller implements RoolEvents {
   private readonly listeners = new Set<(event: RoolClientEvent) => void>();
+  private readonly maintenanceMessages = new Set<string>();
   private abortController: AbortController | null = null;
   private currentError: unknown = null;
 
@@ -186,6 +188,10 @@ class RoolEventPoller implements RoolEvents {
   }
 
   private emit(event: RoolClientEvent): void {
+    if (event.type === "maintenance" && !this.maintenanceMessages.has(event.message)) {
+      this.maintenanceMessages.add(event.message);
+      console.warn(event.message);
+    }
     for (const listener of this.listeners) listener(event);
   }
 }
@@ -211,6 +217,7 @@ function parseSyncReport(value: unknown): SyncReport {
 function parseSyncEvent(value: unknown): RoolUserEvent | null {
   if (!isObject(value)) throw new Error("Invalid event");
   switch (value.type) {
+    case "maintenance":
     case "acl_changed":
     case "api_tokens_changed":
     case "account_changed":
@@ -227,6 +234,9 @@ function parseSyncEvent(value: unknown): RoolUserEvent | null {
       return null;
   }
   if (typeof value.timestamp !== "number") throw new Error("Invalid event");
+  if (value.type === "maintenance" && typeof value.message === "string") {
+    return { type: value.type, message: value.message, timestamp: value.timestamp };
+  }
   if (
     (value.type === "account_changed" || value.type === "providers_changed" || value.type === "api_tokens_changed") &&
     typeof value.accountId === "string"

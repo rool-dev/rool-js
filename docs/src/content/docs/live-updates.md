@@ -43,6 +43,13 @@ const unsubscribe = client.events.subscribe((event) => {
 unsubscribe();
 ```
 
+## Maintenance messages
+
+While the event loop is running, Rool may send a `maintenance` event with a
+freeform `message`. The SDK automatically calls `console.warn(message)`, once
+per distinct message per client instance. Subscribers also receive the event.
+No application handler is needed to log these messages.
+
 ## Higher-level watchers
 
 `client.emailAccess.watch()` keeps the user's [extra email addresses](/client-and-account/#email-access) current, including confirmation state. It fetches them separately from the session and refreshes them on `email_access_changed` and session resets.

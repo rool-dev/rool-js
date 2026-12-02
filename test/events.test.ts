@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { RoolClient } from "../src/client.js";
 import { createRoolEvents, type RoolClientEvent } from "../src/events.js";
 import type { RoolSession } from "../src/types.js";
 
@@ -168,6 +169,84 @@ test("unknown events ignore their payload and advance the sync token", { timeout
   });
   assert.deepEqual(requestedTokens, ["token-0", "token-1"]);
   assert.deepEqual(received.map((event) => event.type), ["session", "profile_changed"]);
+  assert.equal(events.error, null);
+});
+
+test("maintenance messages warn once per client across session resets and reach all subscribers", { timeout: 2_000 }, async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const first = { type: "maintenance", message: "This endpoint is deprecated.\nPlease upgrade your SDK.", timestamp: 1 } as const;
+  const second = { type: "maintenance", message: "Maintenance starts at 12:00 UTC — expect interruptions.", timestamp: 2 } as const;
+  const changed = { type: "profile_changed", timestamp: 3 } as const;
+  const requestedTokens: string[] = [];
+  let sessions = 0;
+  const client = new RoolClient({
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === "/v2/session") {
+        return Response.json(session(sessions++ === 0 ? "initial" : "fresh"));
+      }
+      assert.equal(url.pathname, "/v2/events");
+      requestedTokens.push(url.searchParams.get("syncToken")!);
+      if (requestedTokens.length === 1) {
+        return Response.json({ syncToken: "next", events: [first] });
+      }
+      if (requestedTokens.length === 2) return new Response(null, { status: 409 });
+      return Response.json({ syncToken: "last", events: [first, second, changed] });
+    },
+  });
+  const received: RoolClientEvent[] = [];
+  const observed: RoolClientEvent[] = [];
+  const stopObserver = client.events.subscribe(event => observed.push(event));
+  t.after(stopObserver);
+  await new Promise<void>((resolve) => {
+    const unsubscribe = client.events.subscribe(event => {
+      received.push(event);
+      if (event.type === "profile_changed") {
+        unsubscribe();
+        stopObserver();
+        resolve();
+      }
+    });
+    t.after(unsubscribe);
+  });
+
+  assert.equal(sessions, 2);
+  assert.deepEqual(requestedTokens, ["initial", "next", "fresh"]);
+  assert.deepEqual(received, [
+    { type: "session", session: session("initial") }, first,
+    { type: "session", session: session("fresh") }, first, second, changed,
+  ]);
+  assert.deepEqual(observed, received);
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [[first.message], [second.message]]);
+  assert.equal(client.events.error, null);
+});
+
+test("malformed maintenance payloads are not logged and do not block later events", { timeout: 2_000 }, async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const events = createRoolEvents({
+    getSession: async () => session("initial"),
+    poll: async () => Response.json({
+      syncToken: "next",
+      events: [
+        { type: "maintenance", timestamp: 1 },
+        { type: "maintenance", message: 123, timestamp: 2 },
+        { type: "profile_changed", timestamp: 3 },
+      ],
+    }),
+  });
+  const received: RoolClientEvent[] = [];
+  await new Promise<void>((resolve) => {
+    const unsubscribe = events.subscribe(event => {
+      received.push(event);
+      if (event.type === "profile_changed") {
+        unsubscribe();
+        resolve();
+      }
+    });
+    t.after(unsubscribe);
+  });
+  assert.deepEqual(received.map(event => event.type), ["session", "profile_changed"]);
+  assert.equal(warn.mock.callCount(), 0);
   assert.equal(events.error, null);
 });
 
