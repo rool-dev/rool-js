@@ -37,11 +37,20 @@ test("local grant discovery and cross-client token watcher", { timeout: 30_000 }
   try {
     await until(() => !!view && !view.loading);
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
-    const created = await writer.account(accountId).apiTokens.create({ name: "SDK local watch smoke", grants: [{ machineId: null, actions: ["account.read"] }], expiresAt });
+    const created = await writer.account(accountId).apiTokens.create({ name: "SDK local watch smoke", grants: [{ machineId: null, actions: ["account.read"] }], expiresAt, useCreatorUid: true });
     id = created.id;
     assert.equal(created.expiresAt, expiresAt);
     assert.equal(created.revoked, false);
-    await until(() => !!view?.tokens.some(token => token.id === id && token.expiresAt === expiresAt));
+    assert.equal(created.useCreatorUid, true);
+    await until(() => !!view?.tokens.some(token => token.id === id && token.expiresAt === expiresAt && token.useCreatorUid));
+    await writer.account(accountId).apiTokens.update(id, { useCreatorUid: false, revision: created.revision });
+    await until(() => !!view?.tokens.some(token => token.id === id && !token.useCreatorUid));
+    const separateUid = await account.apiTokens.get(id);
+    assert.equal(separateUid.useCreatorUid, false);
+    assert.notEqual(separateUid.revision, created.revision);
+    await assert.rejects(() => writer.account(accountId).apiTokens.update(id!, { useCreatorUid: true, revision: created.revision }), { status: 409, code: "token_changed" });
+    await writer.account(accountId).apiTokens.update(id, { useCreatorUid: true, revision: separateUid.revision });
+    await until(() => !!view?.tokens.some(token => token.id === id && token.useCreatorUid));
     await writer.account(accountId).apiTokens.rename(id, "SDK renamed");
     await until(() => !!view?.tokens.some(token => token.id === id && token.name === "SDK renamed"));
     const tokenClient = new RoolClient({ apiUrl, apiToken: created.token });

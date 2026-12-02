@@ -10,6 +10,7 @@ const token: ApiToken = {
   lastUsedAt: null,
   expiresAt: null,
   revoked: false,
+  useCreatorUid: false,
   revision: "revision",
   grants: [{ machineId: "machine", actions: ["machine.exec"] }],
 };
@@ -91,6 +92,33 @@ test("token expiry preserves timestamps, explicit null and omission", async () =
   assert.deepEqual(calls.at(-1), { method: "PATCH", body: { expiresAt, revision: token.revision } });
   assert.deepEqual(await api.get(token.id), expiring);
   assert.deepEqual(await api.list(), [expiring]);
+});
+
+test("token creator UID preserves true, false and omission", async () => {
+  const calls: { method: string; body: unknown }[] = [];
+  const shared = { ...token, useCreatorUid: true };
+  const client = new RoolClient({
+    fetch: async (url, init) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      calls.push({ method, body });
+      if (method === "PATCH") return new Response(null, { status: 204 });
+      if (method === "POST") return Response.json({ ...token, useCreatorUid: body.useCreatorUid ?? false, secret: "secret", token: "token.secret" }, { status: 201 });
+      return Response.json(String(url).endsWith("/api-tokens") ? { tokens: [shared] } : shared);
+    },
+  });
+  const api = client.account("account").apiTokens;
+  for (const identity of [{ useCreatorUid: true }, { useCreatorUid: false }, {}]) {
+    const input: CreateApiToken = { name: token.name, grants: token.grants, ...identity };
+    const created = await api.create(input);
+    assert.equal(created.useCreatorUid, identity.useCreatorUid ?? false);
+    assert.deepEqual(calls.at(-1), { method: "POST", body: input });
+    const update = { name: "Updated", revision: token.revision, ...identity };
+    assert.equal(await api.update(token.id, update), undefined);
+    assert.deepEqual(calls.at(-1), { method: "PATCH", body: update });
+  }
+  assert.equal((await api.get(token.id)).useCreatorUid, true);
+  assert.equal((await api.list())[0].useCreatorUid, true);
 });
 
 test("token revocation preserves metadata and supports combined updates", async () => {

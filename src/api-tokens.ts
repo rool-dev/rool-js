@@ -21,6 +21,8 @@ export interface ApiToken {
   expiresAt: string | null;
   /** Revoked tokens cannot authenticate, but retain their secret and stored grants. */
   revoked: boolean;
+  /** Use the creator's current machine UID instead of a separate token UID. */
+  useCreatorUid: boolean;
   grants: ApiTokenGrant[];
   revision: string;
 }
@@ -32,7 +34,9 @@ export interface UpdateApiToken {
   expiresAt?: string | null;
   /** Disable or restore the token without deleting it. Omit to leave unchanged. */
   revoked?: boolean;
-  /** Revision from the latest read, covering the name, grants, expiry and revocation. */
+  /** Use the creator's current machine UID. Only the creator can enable this. Omit to leave unchanged. */
+  useCreatorUid?: boolean;
+  /** Revision from the latest read, covering the name, grants, expiry, revocation and useCreatorUid. */
   revision: string;
 }
 
@@ -41,6 +45,8 @@ export interface CreateApiToken {
   grants: ApiTokenGrant[];
   /** Future UTC ISO timestamp. Omit or use null for no expiry. */
   expiresAt?: string | null;
+  /** Use the creator's current machine UID instead of a separate token UID. Defaults to false. */
+  useCreatorUid?: boolean;
 }
 
 export interface CreatedApiToken extends ApiToken {
@@ -138,7 +144,7 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
     return this.update(tokenId, { revoked: false, revision });
   }
 
-  private async patch(tokenId: string, input: { name?: string; grants?: ApiTokenGrant[]; expiresAt?: string | null; revoked?: boolean; revision?: string }): Promise<void> {
+  private async patch(tokenId: string, input: { name?: string; grants?: ApiTokenGrant[]; expiresAt?: string | null; revoked?: boolean; useCreatorUid?: boolean; revision?: string }): Promise<void> {
     await this.transport.request(this.tokenPath(tokenId), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
