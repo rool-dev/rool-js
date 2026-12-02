@@ -139,16 +139,11 @@ Each member's `spentUsd` on the roster is their charges in the last 24 hours, ke
 
 `delete()` deletes the account, for its admins, once it has no machines (`account_has_machines`) and no running subscription (`account_has_subscription`). Its roster, invites and spending history go with it, and any balance left is forfeit, so confirm that with the user first. Users who had it as their home get another.
 
-## Paying
+## Balances and spending
 
 ### Dollars
 
-An account's admins buy its dollar balance by card. `topUp(amountUsd)` returns a Stripe Checkout URL for whole dollars in the range of `getPricing().dollars.topUp`, tax on top. Paying saves the card, except where Stripe sells as merchant of record.
-
-- An amount out of range fails with `invalid_top_up_amount`.
-- Where dollars are not for sale to the caller, `topUp()` fails with `top_up_not_available`. `getPricing().market.dollars` says so beforehand.
-
-`setAutoRecharge({ thresholdUsd, amountUsd })` charges the saved card for the amount whenever the balance falls below the threshold. The threshold is whole dollars up to 10000, and the amount is in the top-up range. It fails with `no_saved_card` before the first top-up. `stopAutoRecharge()` turns it off, and a failed recharge turns it off too and emails the admins. The account's `autoRecharge` and `savedCard` show the state.
+The account's `balanceUsd` pays machine rent and refills its AI credits. Account admins add funds and manage payment methods and auto-recharge in the Rool app, not through the SDK. The account's `autoRecharge` and `savedCard` expose the current state.
 
 ### Credits
 

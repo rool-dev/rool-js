@@ -4,7 +4,6 @@ import type {
   AccountMachine,
   AccountMember,
   AccountRole,
-  AutoRecharge,
   CreateAccountInvite,
   CreatedAccountInvite,
   MachineInviteRole,
@@ -116,41 +115,6 @@ export class RoolAccountApi {
    *  and its balances are forfeit. Users who had it as home get another. */
   async delete(): Promise<void> {
     await this.transport.request(this.path, { method: "DELETE" });
-  }
-
-  /** A Stripe Checkout URL where an admin adds whole dollars to the
-   *  account's dollar balance, in the range of `Pricing.dollars.topUp`, tax
-   *  on top. Paying saves the card for auto-recharge, except where Stripe
-   *  sells as merchant of record. */
-  async topUp(amountUsd: number): Promise<string> {
-    const { url } = await this.transport.requestJson<{ url: string }>(
-      `${this.path}/top-ups`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountUsd }),
-      },
-    );
-    return url;
-  }
-
-  /** Turn the account's auto-recharge on, or change it, as an admin. It charges
-   *  the card of the last top-up (`no_saved_card` before there is one). */
-  setAutoRecharge({
-    thresholdUsd,
-    amountUsd,
-  }: AutoRecharge): Promise<RoolAccount> {
-    return this.transport.requestJson(`${this.path}/auto-recharge`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ thresholdUsd, amountUsd }),
-    });
-  }
-
-  async stopAutoRecharge(): Promise<void> {
-    await this.transport.request(`${this.path}/auto-recharge`, {
-      method: "DELETE",
-    });
   }
 
   /** Set, as an admin, the most the account's dollars may refill its credits
