@@ -13,12 +13,12 @@ test("local grant discovery and cross-client token watcher", { timeout: 30_000 }
   const session = await client.getSession();
   const accountId = session.accounts[0].id;
   const account = client.account(accountId);
-  const actions = await account.getGrantableActions();
+  const actions = await account.apiTokens.getGrantableActions();
   assert(actions.some(action => action.id === "account.read" && action.description));
   assert(!actions.some(action => action.id === "account.tokens.write"));
   const machine = session.machines.find(machine => machine.accountId === accountId);
   if (machine) {
-    const scoped = await account.getGrantableActions({ machineId: machine.id });
+    const scoped = await account.apiTokens.getGrantableActions({ machineId: machine.id });
     assert(scoped.length > 0);
     assert(scoped.every(action => action.id.startsWith("machine.")));
   }
@@ -47,7 +47,7 @@ test("local grant discovery and cross-client token watcher", { timeout: 30_000 }
     const tokenClient = new RoolClient({ apiUrl, apiToken: created.token });
     await tokenClient.account(accountId).get();
     await until(() => !!view?.tokens.some(token => token.id === id && token.lastUsedAt !== null));
-    await assert.rejects(() => tokenClient.account(accountId).getGrantableActions(), { status: 403 });
+    await assert.rejects(() => tokenClient.account(accountId).apiTokens.getGrantableActions(), { status: 403 });
     const renamed = await writer.account(accountId).apiTokens.get(id);
     assert.equal(renamed.expiresAt, expiresAt);
     await writer.account(accountId).apiTokens.update(id, { grants: [], revision: renamed.revision });

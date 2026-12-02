@@ -66,8 +66,8 @@ test("grant discovery uses account scope and URL-encoded machine scope", async (
     requestJson: async <T>(path: string) => { paths.push(path); return { actions } as T; },
     subscribeEvents: () => () => {},
   });
-  assert.deepEqual(await account.getGrantableActions(), actions);
-  assert.deepEqual(await account.getGrantableActions({ machineId: "machine/one" }), actions);
+  assert.deepEqual(await account.apiTokens.getGrantableActions(), actions);
+  assert.deepEqual(await account.apiTokens.getGrantableActions({ machineId: "machine/one" }), actions);
   assert.deepEqual(paths, [
     "/v2/accounts/account%2Fone/grantable-actions",
     "/v2/accounts/account%2Fone/grantable-actions?machineId=machine%2Fone",

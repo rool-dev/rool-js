@@ -11,8 +11,8 @@ export type {
   CreateApiToken,
   UpdateApiToken,
   CreatedApiToken,
+  GrantableAction,
 } from "./api-tokens.js";
-export type { GrantableAction } from "./account.js";
 export { BrowserAuth } from "./auth-browser.js";
 export type { BrowserAuthConfig } from "./auth-browser.js";
 export { NativeAuth } from "./auth-native.js";

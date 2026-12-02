@@ -61,6 +61,12 @@ The client also has top-level helpers for greetings, Speechmatics tokens, invite
 
 `client.acl.watch(listener)` keeps a `{ acl, loading, error }` view current. `acl` is `null` while permissions are unknown, invalidated or failed to load. Call the returned unsubscribe function when the signed-in user changes.
 
+### API token permissions
+
+`client.account(id).apiTokens.getGrantableActions()` returns the actions the signed-in person may grant to an account-wide API token, as `{ id, description }` entries. Pass `{ machineId }` for actions grantable on one machine of the account. Use these when choosing grants for `apiTokens.create()` or `apiTokens.update()`.
+
+This discovery requires human authentication, not an API token. To inspect what the current caller may do, use `client.acl` instead.
+
 ### Email access
 
 Users can prompt machines by email from their account's address. `client.emailAccess` manages extra addresses for this. Each must be confirmed through an emailed link before use, and none of them changes the sign-in email.

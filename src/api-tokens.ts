@@ -1,6 +1,11 @@
 import { WatchedValue } from "./watched-value.js";
 import type { RoolWatchingTransport } from "./transport.js";
 
+export interface GrantableAction {
+  id: string;
+  description: string;
+}
+
 export interface ApiTokenGrant {
   machineId: string | null;
   actions: string[];
@@ -52,6 +57,9 @@ export interface ApiTokensView {
 export type ApiTokensListener = (view: ApiTokensView) => void;
 
 export interface AccountApiTokensApi {
+  /** Actions a signed-in person may grant to a token, account-wide or for one machine.
+   * Requires human authentication, not an API token. */
+  getGrantableActions(options?: { machineId?: string }): Promise<GrantableAction[]>;
   watch(listener: ApiTokensListener): () => void;
   list(): Promise<ApiToken[]>;
   get(tokenId: string): Promise<ApiToken>;
@@ -71,7 +79,7 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
 
   private readonly watched: WatchedValue<ApiToken[]>;
 
-  constructor(accountId: string, accountPath: string, private readonly transport: RoolWatchingTransport) {
+  constructor(accountId: string, private readonly accountPath: string, private readonly transport: RoolWatchingTransport) {
     this.path = `${accountPath}/api-tokens`;
     this.watched = new WatchedValue(
       signal => this.load(signal),
@@ -81,6 +89,12 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
       () => [],
       false,
     );
+  }
+
+  async getGrantableActions(options: { machineId?: string } = {}): Promise<GrantableAction[]> {
+    const query = options.machineId === undefined ? "" : `?${new URLSearchParams({ machineId: options.machineId })}`;
+    const { actions } = await this.transport.requestJson<{ actions: GrantableAction[] }>(`${this.accountPath}/grantable-actions${query}`);
+    return actions;
   }
 
   watch(listener: ApiTokensListener): () => void {

@@ -16,11 +16,6 @@ import {
 } from "./machine-images.js";
 import type { RoolTransport, RoolWatchingTransport } from "./transport.js";
 
-export interface GrantableAction {
-  id: string;
-  description: string;
-}
-
 export interface AccountMembersApi {
   list(): Promise<AccountMember[]>;
   /** Admins only. An account always keeps one admin. */
@@ -66,12 +61,6 @@ export class RoolAccountApi {
     this.invites = new AccountInvitesClient(this.path, transport);
     this.machineImages = new AccountMachineImagesClient(id, this.path, transport);
     this.apiTokens = new AccountApiTokensClient(this.id, this.path, transport);
-  }
-
-  async getGrantableActions(options: { machineId?: string } = {}): Promise<GrantableAction[]> {
-    const query = options.machineId === undefined ? "" : `?${new URLSearchParams({ machineId: options.machineId })}`;
-    const { actions } = await this.transport.requestJson<{ actions: GrantableAction[] }>(`${this.path}/grantable-actions${query}`);
-    return actions;
   }
 
   get(): Promise<RoolAccount> {
