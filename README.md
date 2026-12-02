@@ -46,7 +46,8 @@ import { readFile } from "node:fs/promises";
 const created = await client.createMachine({ name: "Receipts" });
 const machine = client.machine(created.id);
 
-const conversation = await machine.createConversation({
+const agent = await machine.agent("rool");
+const conversation = await agent.createConversation({
   name: "Receipt inbox",
   visibility: "private",
 });
@@ -75,7 +76,7 @@ await conversation.follow({
 
 Prompting is asynchronous: `prompt()` returns when Rool accepts the work, while the agent keeps running on the machine. An app can follow the current run, leave, and reconnect later. UI clients can instead watch a conversation and receive a current view as its saved turns and live output change.
 
-For a quick task without custom instructions, `const conversation = await machine.prompt("Summarize the files in /rool-drive.")` creates a private conversation and starts its first run. Use `machine.conversation(id)` to get a handle to an existing conversation later.
+For a quick task, `await agent.prompt("Summarize the files in /rool-drive.")` starts a private conversation. Resume it later with `agent.conversation(id)`.
 
 ## Run a Linux command
 

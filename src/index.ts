@@ -44,8 +44,10 @@ export type {
   MachineConversationFollowOptions,
   MachineConversationMetadata,
   MachineConversationListener,
+  MachineAgent,
   MachineConversationMetadataInput,
   MachineConversationPromptOptions,
+  MachineAgentPromptOptions,
   MachineConversationState,
   MachineConversationSummary,
   MachineConversationTurn,
@@ -103,7 +105,6 @@ export type {
   MachineMembersApi,
   MachineMetadata,
   MachineMetadataApi,
-  MachinePromptOptions,
   MachineSettingsApi,
   RoolMachine,
 } from "./machine.js";

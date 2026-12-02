@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RoolClient, type MachineRunEvent } from "../src/index.js";
+import { RoolClient, type MachineRunEvent, type RoolClientEvent } from "../src/index.js";
+
+const chatPath = "/v2/machines/machine/agents/rool/conversations/chat";
 
 test("prompt starts a detached run and follow reads its current stream", async () => {
   const requests: Array<{ method: string; path: string }> = [];
@@ -12,9 +14,10 @@ test("prompt starts a detached run and follow reads its current stream", async (
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
       const method = init?.method ?? "GET";
+      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
       requests.push({ method, path: url.pathname });
 
-      if (url.pathname !== "/v2/machines/machine/conversations/chat/run") {
+      if (url.pathname !== `${chatPath}/run`) {
         throw new Error(`Unexpected request: ${method} ${url.pathname}`);
       }
       if (method === "POST") return new Response(null, { status: 202 });
@@ -52,7 +55,8 @@ test("prompt starts a detached run and follow reads its current stream", async (
     },
   });
 
-  const conversation = client.machine("machine").conversation("chat");
+  const agent = await client.machine("machine").agent("rool");
+  const conversation = agent.conversation("chat");
 
   await conversation.prompt("Say hello");
 
@@ -61,7 +65,7 @@ test("prompt starts a detached run and follow reads its current stream", async (
     [
       {
         method: "POST",
-        path: "/v2/machines/machine/conversations/chat/run",
+        path: `${chatPath}/run`,
       },
     ],
   );
@@ -121,6 +125,7 @@ test("watch catches up, follows the current run, and settles saved turns", async
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
+      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
       if (url.pathname === "/v2/session") {
         return Response.json({ syncToken: "token" });
       }
@@ -133,7 +138,7 @@ test("watch catches up, follows the current run, and settles saved turns", async
           );
         });
       }
-      if (url.pathname.endsWith("/conversations/chat/turns")) {
+      if (url.pathname === `${chatPath}/turns`) {
         turnRequests.push(`${url.pathname}${url.search}`);
         if (!url.searchParams.has("after")) {
           return Response.json({
@@ -148,7 +153,7 @@ test("watch catches up, follows the current run, and settles saved turns", async
           isRunning: !runSettled,
         });
       }
-      if (url.pathname.endsWith("/conversations/chat/run")) {
+      if (url.pathname === `${chatPath}/run`) {
         const encoder = new TextEncoder();
         return new Response(
           new ReadableStream<Uint8Array>({
@@ -181,7 +186,8 @@ test("watch catches up, follows the current run, and settles saved turns", async
     },
   });
 
-  const conversation = client.machine("machine").conversation("chat");
+  const agent = await client.machine("machine").agent("rool");
+  const conversation = agent.conversation("chat");
   let sawOutput = false;
   let finish = () => {};
   const settled = new Promise<void>((resolve) => {
@@ -223,16 +229,50 @@ test("watch catches up, follows the current run, and settles saved turns", async
   );
 });
 
+test("a change wakes only the watched agent with that conversation ID", async (t) => {
+  const requests: string[] = [];
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async input => {
+      const path = new URL(String(input)).pathname;
+      if (path === "/v2/machines/machine/agents") return Response.json({ agents: ["rool", "base"] });
+      requests.push(path);
+      return Response.json({ turns: [], reset: true, isRunning: false });
+    },
+  });
+  const listeners = new Set<(event: RoolClientEvent) => void>();
+  t.mock.method(client.events, "subscribe", (listener: (event: RoolClientEvent) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  const machine = client.machine("machine");
+  const [rool, base] = await machine.listAgents();
+  assert(rool && base);
+  const stopStock = rool.conversation("chat").watch(() => {});
+  const stopBase = base.conversation("chat").watch(() => {});
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    const baseTurns = "/v2/machines/machine/agents/base/conversations/chat/turns";
+    assert.deepEqual(requests, [`${chatPath}/turns`, baseTurns]);
+    for (const listener of listeners) listener({ type: "conversation_changed", machineId: "machine", agentId: "base", conversationId: "chat", timestamp: 1 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests.slice(2), [baseTurns]);
+  } finally {
+    stopBase();
+    stopStock();
+  }
+});
+
 test("conversation instructions round-trip through their own resource", async () => {
   let savedInstructions = "";
-  const instructionsPath =
-    "/v2/machines/machine/conversations/chat/instructions";
+  const instructionsPath = `${chatPath}/instructions`;
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
+      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
       assert.equal(url.pathname, instructionsPath);
       const method = init?.method ?? "GET";
       if (method === "PUT") {
@@ -247,7 +287,8 @@ test("conversation instructions round-trip through their own resource", async ()
     },
   });
 
-  const conversation = client.machine("machine").conversation("chat");
+  const agent = await client.machine("machine").agent("rool");
+  const conversation = agent.conversation("chat");
 
   assert.equal(await conversation.getInstructions(), "");
   assert.equal(
@@ -266,9 +307,10 @@ test("prompt sends run options", async () => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
+      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
       if (
         init?.method !== "POST" ||
-        url.pathname !== "/v2/machines/machine/conversations/chat/run"
+        url.pathname !== `${chatPath}/run`
       ) {
         throw new Error(
           `Unexpected request: ${init?.method ?? "GET"} ${url.pathname}`,
@@ -279,7 +321,8 @@ test("prompt sends run options", async () => {
     },
   });
 
-  await client.machine("machine").conversation("chat").prompt("Count the records", {
+  const agent = await client.machine("machine").agent("rool");
+  await agent.conversation("chat").prompt("Count the records", {
     model: "rool-1",
     effort: "standard",
     readOnly: true,
@@ -312,12 +355,14 @@ test("prompt rejects an effort without its model", async () => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
+      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
       throw new Error(`Unexpected request: ${url.pathname}`);
     },
   });
 
+  const agent = await client.machine("machine").agent("rool");
   await assert.rejects(
-    client.machine("machine").conversation("chat").prompt("Count the records", {
+    agent.conversation("chat").prompt("Count the records", {
       effort: "standard",
     }),
     /effort requires a model/,
@@ -331,7 +376,8 @@ test("follow fails when the run stream stalls", async () => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname !== "/v2/machines/machine/conversations/chat/run") {
+      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
+      if (url.pathname !== `${chatPath}/run`) {
         throw new Error(`Unexpected request: GET ${url.pathname}`);
       }
       const body = new ReadableStream<Uint8Array>({
@@ -351,8 +397,9 @@ test("follow fails when the run stream stalls", async () => {
   });
 
   const events: MachineRunEvent[] = [];
+  const agent = await client.machine("machine").agent("rool");
   await assert.rejects(
-    client.machine("machine").conversation("chat").follow({
+    agent.conversation("chat").follow({
       onEvent: (event) => events.push(event),
       stallTimeoutMs: 50,
     }),

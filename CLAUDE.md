@@ -29,4 +29,8 @@ The README is duplicated into `docs/src/content/docs/index.md`. Do not edit that
 
 ## Design
 
+Keep the SDK a thin, typed view of backend semantics. Resolve server-owned resources by discovery. Put operations on the resource that owns them: machines expose agents, and agents own conversations.
+
+Write public docs around the reader's task. Show the API as it is, with the behavior callers need to use it. Keep implementation details and design history out of examples and reference prose.
+
 Prioritize developer ergonomics, consistent patterns, discoverability, and simplicity. Build API functionality in vertical slices with local integration smoke tests under `test/integration/v2/`.

@@ -68,6 +68,7 @@ test("empty polls and network retries do not refresh the session", async () => {
           {
             type: "conversation_changed",
             machineId: "machine-1",
+            agentId: "research",
             conversationId: "conversation-1",
             timestamp: 7,
           },
@@ -120,6 +121,7 @@ test("empty polls and network retries do not refresh the session", async () => {
     {
       type: "conversation_changed",
       machineId: "machine-1",
+      agentId: "research",
       conversationId: "conversation-1",
       timestamp: 7,
     },

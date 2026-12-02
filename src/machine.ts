@@ -6,14 +6,9 @@ import {
 import {
   MachineConversations,
   type ConversationRequestOptions,
-  type MachineConversation,
-  type MachineConversationCreateOptions,
-  type MachineConversationPromptOptions,
-  type MachineConversationSummary,
+  type MachineAgent,
 } from "./conversations.js";
 
-export type MachinePromptOptions = MachineConversationCreateOptions &
-  Omit<MachineConversationPromptOptions, "replaceTurnId">;
 import type { RoolClientEvent } from "./events.js";
 import { WatchedValue } from "./watched-value.js";
 import {
@@ -185,7 +180,7 @@ export interface RoolMachineTransport {
 
 export class RoolMachine {
   readonly files: MachineFiles;
-  private readonly conversations: MachineConversations;
+  private readonly agentHandles = new Map<string, MachineAgent>();
   readonly metadata: MachineMetadataApi;
   readonly collections: MachineCollectionsApi;
   readonly objects: MachineObjectsApi;
@@ -210,7 +205,6 @@ export class RoolMachine {
     const files = createMachineFiles(id, transport.send);
     this.files = files;
     this.disposeFiles = () => files.dispose();
-    this.conversations = new MachineConversations(id, this.path, transport);
     const structured = createMachineStructuredApis(this.files);
     this.metadata = new MachineMetadataClient(this.path, transport);
     this.collections = structured.collections;
@@ -228,33 +222,26 @@ export class RoolMachine {
     );
   }
 
-  /** A cached handle only; no request or server-side creation. */
-  conversation(id: string): MachineConversation {
-    return this.conversations.conversation(id);
+  /** Agents available on this machine. */
+  async listAgents(options: ConversationRequestOptions = {}): Promise<MachineAgent[]> {
+    const { agents } = await this.transport.requestJson<{ agents: string[] }>(`${this.path}/agents`, { signal: options.signal });
+    return agents.map(id => this.agentHandle(id));
   }
 
-  createConversation(
-    options?: MachineConversationCreateOptions,
-  ): Promise<MachineConversation> {
-    return this.conversations.createConversation(options);
+  /** Select an agent by name. Rejects if it is unavailable. */
+  async agent(id: string, options?: ConversationRequestOptions): Promise<MachineAgent> {
+    const agent = (await this.listAgents(options)).find(agent => agent.id === id);
+    if (!agent) throw new Error(`No agent named ${JSON.stringify(id)} on machine ${this.id}`);
+    return agent;
   }
 
-  listConversations(
-    options?: ConversationRequestOptions,
-  ): Promise<MachineConversationSummary[]> {
-    return this.conversations.listConversations(options);
-  }
-
-  /** Create a persistent conversation (private by default) and return once its prompt is accepted.
-   *  Use explicit creation when you need instructions before the first prompt or cleanup on failure.
-   */
-  async prompt(
-    text: string,
-    options: MachinePromptOptions = {},
-  ): Promise<MachineConversation> {
-    const conversation = await this.createConversation(options);
-    await conversation.prompt(text, options);
-    return conversation;
+  private agentHandle(id: string): MachineAgent {
+    let agent = this.agentHandles.get(id);
+    if (!agent) {
+      agent = new MachineConversations(this.id, this.path, id, this.transport);
+      this.agentHandles.set(id, agent);
+    }
+    return agent;
   }
 
   search(options: MachineSearchOptions): Promise<MachineSearchPage> {

@@ -135,7 +135,7 @@ async function connectProvider(providerId: string) {
 }
 ```
 
-Each provider has `id`, `name`, `description`, and `logoUrl`. The description explains which services it connects. Providers are currently staff-only during preview, so other users receive an empty list.
+Each provider has `id`, `name`, `description`, and `logoUrl`. The description explains which services it connects.
 
 After authorization consent, the backend creates the connections allowed by the granted permissions. Each one has the same `authentication.authorizationId`: the `authorizationId` returned by that start call.
 
@@ -208,7 +208,7 @@ const page = await machine.search({
 for (const result of page.results) {
   console.log(result.type, result.title, result.snippet);
   if (result.type === "conversations") {
-    console.log(result.conversationId, result.turnId);
+    console.log(result.agentId, result.conversationId, result.turnId);
   } else {
     console.log(result.path);
   }

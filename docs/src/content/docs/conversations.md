@@ -2,22 +2,35 @@
 title: Conversations
 ---
 
-Conversations keep a history of your interactions with the machine’s agent. Use them to give it tasks, ask questions, and follow up on its responses. The agent can work with the machine’s files and run commands to carry out your requests.
+An agent can work with files and run commands on its machine. A conversation keeps the history of the tasks and answers you exchange with that agent.
+
+## Choose an agent
+
+Use `machine.agent(name)` to select an agent. To show a chat picker, list each available agent’s conversations:
+
+```ts
+const agents = await machine.listAgents();
+for (const agent of agents) {
+  const chats = await agent.listConversations();
+  for (const chat of chats) console.log(chat.agentId, chat.id, chat.name);
+}
+```
 
 ## Start or resume a conversation
 
 For a quick task, create a conversation and start its first run in one call:
 
 ```typescript
-const conversation = await machine.prompt("Summarize the files in /rool-drive.", {
+const agent = await machine.agent("rool");
+const conversation = await agent.prompt("Summarize the files in /rool-drive.", {
   name: "File summary",
 });
 ```
 
-`machine.prompt()` returns the conversation once the prompt is accepted, not when the run finishes. Its options combine conversation creation options (`id`, `name`, `visibility`) with prompt options, except `replaceTurnId`. If prompting fails after creation, the conversation remains; use explicit creation when you need a handle for cleanup or instructions before the first prompt.
+`agent.prompt()` returns the conversation when its first prompt is accepted. To give a conversation instructions before its first run, create it explicitly:
 
 ```typescript
-const conversation = await machine.createConversation({ name: "Receipt inbox" });
+const conversation = await agent.createConversation({ name: "Receipt inbox" });
 await conversation.replaceInstructions(
   "File receipt attachments under /rool-drive/receipts.",
 );
@@ -26,7 +39,7 @@ await conversation.prompt("What receipts are still unsorted?");
 
 Instructions supplement Rool's built-in machine context. Read them with `getInstructions()` and clear them with `replaceInstructions("")`.
 
-Use `machine.conversation(id)` to get a cached handle without a request or server-side creation, then `conversation.prompt()` to continue that thread. `machine.listConversations()` returns lightweight conversation rows.
+To resume a thread, call `agent.conversation(id)`, then `conversation.prompt()`. Conversation IDs are local to each agent: save the machine ID, agent ID and conversation ID together.
 
 ## Three kinds of instructions
 
@@ -41,8 +54,6 @@ await conversation.prompt("Summarize the report", {
   appInstructions: "Answers are shown as Markdown. Link files as rool-machine: URLs.",
 });
 ```
-
-Keep them apart. Text your app writes for itself does not belong in the conversation's instructions, where the user would see it as their own and other clients would inherit it.
 
 ## Visibility and prompts
 

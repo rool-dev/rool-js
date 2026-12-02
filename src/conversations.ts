@@ -63,6 +63,7 @@ export interface MachineConversationState extends MachineConversationMetadata {
 }
 
 export interface MachineConversationSummary extends MachineConversationMetadata {
+  agentId: string;
   id: string;
 }
 
@@ -96,6 +97,19 @@ export interface MachineConversationPromptOptions extends ConversationRequestOpt
   appInstructions?: string;
 }
 
+export type MachineAgentPromptOptions = MachineConversationCreateOptions &
+  Omit<MachineConversationPromptOptions, "replaceTurnId">;
+
+export interface MachineAgent {
+  readonly id: string;
+  readonly machineId: string;
+  conversation(id: string): MachineConversation;
+  createConversation(options?: MachineConversationCreateOptions): Promise<MachineConversation>;
+  listConversations(options?: ConversationRequestOptions): Promise<MachineConversationSummary[]>;
+  /** Create a conversation and return it when its first prompt is accepted. */
+  prompt(text: string, options?: MachineAgentPromptOptions): Promise<MachineConversation>;
+}
+
 export interface MachineConversationFollowOptions extends ConversationRequestOptions {
   onEvent?: (event: MachineRunEvent) => void;
   /** Fail the stream when no data arrives for this long. Default 30s. */
@@ -118,6 +132,7 @@ export type MachineConversationListener = (
 
 export interface MachineConversation {
   readonly id: string;
+  readonly agentId: string;
   readonly machineId: string;
   get(
     options?: ConversationRequestOptions,
@@ -174,14 +189,19 @@ const WATCH_RETRY_MAX_MS = 5_000;
 // is dead even when the socket never errors (sleep, network switch).
 const RUN_STALL_MS = 30_000;
 
-export class MachineConversations {
+export class MachineConversations implements MachineAgent {
   private readonly conversations = new Map<string, ConversationClient>();
+
+  private readonly collectionPath: string;
 
   constructor(
     readonly machineId: string,
-    private readonly machinePath: string,
+    machinePath: string,
+    readonly id: string,
     private readonly transport: ConversationTransport,
-  ) {}
+  ) {
+    this.collectionPath = `${machinePath}/agents/${encodeURIComponent(id)}/conversations`;
+  }
 
   conversation(id: string): MachineConversation {
     validateId(id, "conversationId");
@@ -208,16 +228,23 @@ export class MachineConversations {
     return conversation;
   }
 
+  async prompt(text: string, options: MachineAgentPromptOptions = {}): Promise<MachineConversation> {
+    const conversation = await this.createConversation(options);
+    await conversation.prompt(text, options);
+    return conversation;
+  }
+
   async listConversations(
     options: ConversationRequestOptions = {},
   ): Promise<MachineConversationSummary[]> {
     const collection = await this.transport.requestJson<ConversationCollection>(
-      `${this.machinePath}/conversations`,
+      this.collectionPath,
       { signal: options.signal },
     );
     return Object.entries(collection.conversations).map(([id, metadata]) => ({
-      id,
       ...metadata,
+      agentId: this.id,
+      id,
     }));
   }
 
@@ -317,7 +344,7 @@ export class MachineConversations {
     this.conversations.delete(conversationId);
   }
 
-  async prompt(
+  async promptConversation(
     conversationId: string,
     text: string,
     options: MachineConversationPromptOptions,
@@ -425,7 +452,7 @@ export class MachineConversations {
   }
 
   private conversationPath(conversationId: string): string {
-    return `${this.machinePath}/conversations/${encodeURIComponent(conversationId)}`;
+    return `${this.collectionPath}/${encodeURIComponent(conversationId)}`;
   }
 }
 
@@ -451,6 +478,8 @@ class ConversationClient implements MachineConversation {
     readonly id: string,
     private readonly state: MachineConversations,
   ) {}
+
+  get agentId(): string { return this.state.id; }
 
   get(
     options: ConversationRequestOptions = {},
@@ -509,7 +538,7 @@ class ConversationClient implements MachineConversation {
     options: MachineConversationPromptOptions = {},
   ): Promise<void> {
     try {
-      await this.state.prompt(this.id, text, options);
+      await this.state.promptConversation(this.id, text, options);
     } finally {
       this.requestSync();
     }
@@ -553,6 +582,7 @@ class ConversationClient implements MachineConversation {
       const matchesConversation =
         event.type === "conversation_changed" &&
         event.machineId === this.machineId &&
+        event.agentId === this.agentId &&
         event.conversationId === this.id;
       if (event.type === "session" || matchesConversation) {
         if (!this.followTask || event.type === "session") this.requestSync();

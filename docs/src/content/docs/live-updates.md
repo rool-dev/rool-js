@@ -21,7 +21,12 @@ Live updates tell a client that something changed. They are not a second copy of
 | `webdav_credentials_changed` | `machine.webdavCredentials.list()`                                                                      |
 | `conversation_changed`    | the named conversation                                                                                     |
 
-A `conversation_changed` identifies the conversation by `machineId` and `conversationId`. Refresh it with `client.machine(event.machineId).conversation(event.conversationId).get()`.
+A `conversation_changed` event names the machine, agent and conversation to refresh:
+
+```ts
+const agent = await client.machine(event.machineId).agent(event.agentId);
+const chat = await agent.conversation(event.conversationId).get();
+```
 
 An `account_changed` for an account the user has left, or that was deleted, makes `getAccount()` fail with `account_not_found`: drop that account.
 

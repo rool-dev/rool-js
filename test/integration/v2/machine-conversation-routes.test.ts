@@ -33,7 +33,7 @@ const observingFetch: typeof fetch = async (input, init) => {
   const url = new URL(
     typeof input === "string" || input instanceof URL ? input : input.url,
   );
-  const isRun = /\/machines\/[^/]+\/conversations\/[^/]+\/run$/.test(
+  const isRun = /\/machines\/[^/]+\/agents\/[^/]+\/conversations\/[^/]+\/run$/.test(
     url.pathname,
   );
   const response = await checkedFetch(input, init);
@@ -118,11 +118,23 @@ async function main(): Promise<void> {
 
 
   console.log("Creating and replacing conversation metadata...");
-  const explicit = await machine.createConversation({
+  const agent = await machine.agent("rool");
+  const explicit = await agent.createConversation({
     id: `explicit-${Date.now()}`,
     name: "Explicit conversation",
     visibility: "private",
   });
+  const agents = await machine.listAgents();
+  assert(agents.some(agent => agent.id === "rool"));
+  const base = agents.find(agent => agent.id === "base");
+  assert(base);
+  assert.equal(await machine.agent("base"), base);
+  const other = await base.createConversation({ id: explicit.id, name: "Base chat" });
+  assert.equal(other.agentId, "base");
+  const row = (await base.listConversations()).find(c => c.id === explicit.id);
+  assert.equal(row?.agentId, "base");
+  assert.equal(row?.name, "Base chat");
+  await other.delete();
   const initialConversation = await explicit.get();
   assert(initialConversation);
   assert.equal(initialConversation.name, "Explicit conversation");
@@ -143,7 +155,7 @@ async function main(): Promise<void> {
   assert.equal((await explicit.get())?.visibility, "shared");
   assert.equal(await explicit.getInstructions(), customInstructions);
   assert.equal(await explicit.replaceInstructions(""), "");
-  const listedConversation = (await machine.listConversations()).find(
+  const listedConversation = (await agent.listConversations()).find(
     (conversation) => conversation.id === explicit.id,
   );
   assert(listedConversation);
@@ -155,7 +167,7 @@ async function main(): Promise<void> {
 
   console.log("Starting a detached prompt and following its run stream...");
   const events: MachineRunEvent[] = [];
-  const normal = machine.conversation(normalConversationId);
+  const normal = agent.conversation(normalConversationId);
   assert.equal(normal.machineId, machine.id);
   const completed = await promptAndFollow(
     normal,
@@ -199,7 +211,7 @@ async function main(): Promise<void> {
   assert(contentText(toolResult.content.content).includes(toolMarker));
 
   console.log("Settling structured output as one JSON content part...");
-  const structured = await machine.createConversation({
+  const structured = await agent.createConversation({
     id: `structured-${Date.now()}`,
     visibility: "private",
   });
@@ -223,7 +235,7 @@ async function main(): Promise<void> {
   assert.deepEqual(structuredPart.value, { answer: 7 });
 
   console.log("Watching one conversation through catch-up and live output...");
-  const watched = await machine.createConversation({
+  const watched = await agent.createConversation({
     id: `watched-${Date.now()}`,
     visibility: "private",
   });
@@ -338,7 +350,7 @@ async function main(): Promise<void> {
   );
 
   console.log("Cancelling a followed run through DELETE on its fixed path...");
-  const cancelling = machine.conversation(cancelledConversationId);
+  const cancelling = agent.conversation(cancelledConversationId);
   const cancelledEvents: MachineRunEvent[] = [];
   await cancelling.prompt(
     "Without using tools, write a detailed 2,000 word essay about ocean currents.",
@@ -346,7 +358,7 @@ async function main(): Promise<void> {
   );
   assert.equal((await cancelling.get())?.isRunning, true);
   assert.equal(
-    (await machine.listConversations()).find(
+    (await agent.listConversations()).find(
       (conversation) => conversation.id === cancelledConversationId,
     )?.isRunning,
     true,
@@ -374,7 +386,7 @@ async function main(): Promise<void> {
   assert(cancelledEvents.some((event) => event.type === "cancelled"));
   assert.equal((await cancelling.get())?.isRunning, false);
   assert.equal(
-    (await machine.listConversations()).find(
+    (await agent.listConversations()).find(
       (conversation) => conversation.id === cancelledConversationId,
     )?.isRunning,
     false,

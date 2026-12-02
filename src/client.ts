@@ -255,7 +255,7 @@ export class RoolClient {
     });
   }
 
-  /** Providers available to the signed-in user. Currently staff-only during preview. */
+  /** Providers available to the signed-in user. */
   async listMcpProviders(): Promise<McpProvider[]> {
     const result = await this.requestJson<{
       providers: McpProvider[];
