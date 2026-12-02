@@ -102,6 +102,30 @@ test("prompt starts a detached run and follow reads its current stream", async (
   assert.equal(requests.filter(({ method }) => method === "GET").length, 2);
 });
 
+test("follow skips unknown events, including the final unterminated line", async () => {
+  const client = new RoolClient({
+    fetch: async (input) => {
+      if (String(input).endsWith("/agents")) return Response.json({ agents: ["rool"] });
+      return new Response([
+        { type: "future_event", content: null },
+        { type: "keepalive" },
+        { type: "output.delta", content: { type: "text", text: "Hello" } },
+        { type: "future_event" },
+        { type: "completed", finish: "stop" },
+        { type: "future_event" },
+      ].map((event) => JSON.stringify(event)).join("\n"));
+    },
+  });
+  const agent = await client.machine("machine").agent("rool");
+  const events: MachineRunEvent[] = [];
+  assert.equal(await agent.conversation("chat").follow({ onEvent: (event) => events.push(event) }), true);
+  assert.deepEqual(events, [
+    { type: "keepalive" },
+    { type: "output.delta", content: { type: "text", text: "Hello" } },
+    { type: "completed", finish: "stop" },
+  ]);
+});
+
 test("watch catches up, follows the current run, and settles saved turns", async () => {
   const user = {
     id: "turn_user",

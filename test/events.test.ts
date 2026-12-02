@@ -129,6 +129,48 @@ test("empty polls and network retries do not refresh the session", async () => {
   assert.equal(events.error, null);
 });
 
+test("unknown events ignore their payload and advance the sync token", { timeout: 2_000 }, async (t) => {
+  const requestedTokens: string[] = [];
+  const events = createRoolEvents({
+    poll: async (syncToken) => {
+      requestedTokens.push(syncToken);
+      if (requestedTokens.length === 1) {
+        return Response.json({
+          syncToken: "token-1",
+          events: [
+            { type: "future_event" },
+            { type: "future_event", timestamp: "not a number" },
+            { type: "webdav_credentials_changed", machineId: "machine-1", timestamp: 1 },
+          ],
+        });
+      }
+      return Response.json({
+        syncToken: "token-2",
+        events: [
+          { type: "future_event", timestamp: null },
+          { type: "profile_changed", timestamp: 2 },
+          { type: "future_event", timestamp: 3 },
+        ],
+      });
+    },
+    getSession: async () => session("token-0"),
+  });
+  const received: RoolClientEvent[] = [];
+  await new Promise<void>((resolve) => {
+    const unsubscribe = events.subscribe((event) => {
+      received.push(event);
+      if (event.type === "profile_changed") {
+        unsubscribe();
+        resolve();
+      }
+    });
+    t.after(unsubscribe);
+  });
+  assert.deepEqual(requestedTokens, ["token-0", "token-1"]);
+  assert.deepEqual(received.map((event) => event.type), ["session", "profile_changed"]);
+  assert.equal(events.error, null);
+});
+
 test("an invalid token fetches a new session", async () => {
   const sessions = [session("expired"), session("fresh")];
   let polls = 0;

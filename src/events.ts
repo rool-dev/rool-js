@@ -209,9 +209,24 @@ function parseSyncReport(value: unknown): SyncReport {
 // Unknown types are dropped, not thrown: a newer server may emit events this
 // build has no use for, and a throw here would stall the poll loop.
 function parseSyncEvent(value: unknown): RoolUserEvent | null {
-  if (!isObject(value) || typeof value.timestamp !== "number") {
-    throw new Error("Invalid event");
+  if (!isObject(value)) throw new Error("Invalid event");
+  switch (value.type) {
+    case "acl_changed":
+    case "api_tokens_changed":
+    case "account_changed":
+    case "profile_changed":
+    case "email_access_changed":
+    case "user_app_data_changed":
+    case "providers_changed":
+    case "machines_changed":
+    case "machine_members_changed":
+    case "mcp_connections_changed":
+    case "conversation_changed":
+      break;
+    default:
+      return null;
   }
+  if (typeof value.timestamp !== "number") throw new Error("Invalid event");
   if (
     (value.type === "account_changed" || value.type === "providers_changed" || value.type === "api_tokens_changed") &&
     typeof value.accountId === "string"
