@@ -13,7 +13,6 @@ const connection: McpConnection = {
   name: "notion",
   description: "Company documents and notes",
   hostname: "mcp.notion.com",
-  url: "mcp.notion.com",
   authentication: { type: "oauth", authorized: false },
   createdAt: "2026-09-02T13:32:44.165Z",
   updatedAt: "2026-09-02T13:32:44.165Z",

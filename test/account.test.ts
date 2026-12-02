@@ -2,6 +2,49 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RoolClient } from "../src/index.js";
 
+test("getUser returns only the person fields from the legacy response", async () => {
+  const user = {
+    id: "u1",
+    email: "user@example.test",
+    photoUrl: null,
+    totalCreditsUsed: 42,
+    createdAt: "2026-09-02T13:32:44.165Z",
+    lastActivity: null,
+  };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/me");
+      return Response.json({
+        ...user,
+        plan: "pro",
+        creditsBalance: 7000,
+        processedAt: user.createdAt,
+        stripeStatus: "active",
+        subscription: { provider: "stripe", status: "active" },
+        serverOnly: true,
+      });
+    },
+  });
+  assert.deepEqual(await client.getUser(), user);
+});
+
+test("deleteUser and account deletion address different resources", async () => {
+  const paths: string[] = [];
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(init?.method, "DELETE");
+      const path = new URL(String(input)).pathname;
+      paths.push(path);
+      return new Response(null, { status: path === "/v2/me" ? 202 : 204 });
+    },
+  });
+  await client.deleteUser();
+  await client.account("account/id").delete();
+  assert.deepEqual(paths, ["/v2/me", "/v2/accounts/account%2Fid"]);
+});
+
 test("makeHome puts to the account's home route and returns the account", async () => {
   const account = { id: "a1", home: true, plan: "standard" };
   const client = new RoolClient({

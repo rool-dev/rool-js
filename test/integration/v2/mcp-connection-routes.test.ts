@@ -35,7 +35,6 @@ async function main(): Promise<void> {
   for (const connection of connections) {
     assert.equal(typeof connection.hostname, "string");
     assert(connection.hostname.length > 0);
-    assert.equal(connection.url, connection.hostname);
     if (connection.description !== undefined) {
       assert.equal(typeof connection.description, "string");
       assert(

@@ -3,8 +3,6 @@ import type { MachineFilePath } from "./files.js";
 import { throwProblemResponse } from "./problem.js";
 import { jsonRequest } from "./transport.js";
 
-/** @deprecated Effort ids come from `machine.getModels()`. */
-export type MachinePromptEffort = string;
 export type MachineAssistantFinish =
   | "stop"
   | "tool_calls"

@@ -61,26 +61,6 @@ export interface AutoRecharge {
   amountUsd: number;
 }
 
-/** @deprecated The user mixed with their home account. Use `RoolUser` and `RoolAccount`. */
-export interface UserAccount {
-  id: string;
-  email: string;
-  photoUrl: string | null;
-  /** @deprecated Use `RoolAccount.plan`. */
-  plan: RoolPlan;
-  /** @deprecated Use `RoolAccount.balanceCredits`. */
-  creditsBalance: number;
-  totalCreditsUsed: number;
-  createdAt: string;
-  lastActivity: string | null;
-  /** @deprecated Use `RoolAccount.refilledAt`. */
-  processedAt: string;
-  /** @deprecated Use `RoolAccount.subscription`. */
-  stripeStatus: string | null;
-  /** @deprecated Use `RoolAccount.subscription`. */
-  subscription: AccountSubscription | null;
-}
-
 export interface EmailAccessAddress {
   id: string;
   email: string;
@@ -142,73 +122,11 @@ export interface Price {
   currency: string;
 }
 
-/** @deprecated Use `PricingMarket`, from `getPricing()`. */
-export type Market =
-  | { kind: "stripe"; currency: string; forSale: boolean; teams: boolean }
-  | { kind: "apple"; forSale: boolean; teams: boolean };
-
 /** How something is bought in the caller's market: a price on the web, or a
  *  product in the App Store, whose price comes from StoreKit. */
 export interface Offer {
   price: Price | null;
   appleProductId: string | null;
-}
-
-/** @deprecated Use `PricedPlan`, from `getPricing()`. */
-export interface PlanDefinition {
-  id: string;
-  /** Server-written; render it as-is. */
-  name: string;
-  /** The monthly subscription in the caller's market; null for a plan not
-   *  sold there, such as a free one. */
-  subscription: Offer | null;
-  /** Plan ids to offer this plan's subscribers, cheapest first. Stepping down
-   *  goes through the store's subscription management. */
-  upgrades: string[];
-  startCredits: number;
-  hourlyCredits: number;
-  /** The refill stops here; top-ups may go above it. */
-  maxCredits: number;
-  /** Machines the account may pay for; null for no limit. */
-  maxMachines: number | null;
-  machine: {
-    type: string;
-    memoryMib: number;
-    vcpus: number;
-    storageBytes: number;
-  };
-  customHostname: boolean;
-  mcp: boolean;
-  /** Whether machines the account pays for can edit machine images. Running
-   *  one, and copying one from the Rool Hub, need no plan. */
-  machineImages: boolean;
-}
-
-/** @deprecated The credit pack is no longer sold; dollars are, see `Pricing.dollars`. */
-export interface TopUpDefinition extends Offer {
-  id: string;
-  credits: number;
-}
-
-/** @deprecated Use `RentedMachineType`, from `getPricing()`. */
-export interface MachineTypeDefinition {
-  type: string;
-  memoryMib: number;
-  vcpus: number;
-  storageBytes: number;
-  monthlyRent: Price;
-  /** False for a type that cannot be chosen yet. */
-  available: boolean;
-}
-
-/** @deprecated Use `Pricing`, from `getPricing()`. This is the frozen copy
- *  `getPlans()` returns. */
-export interface PlanCatalog {
-  market: Market;
-  plans: PlanDefinition[];
-  topUps: TopUpDefinition[];
-  machineTypes: MachineTypeDefinition[];
-  usage: UsagePricing;
 }
 
 /** What Rool sells, for the caller's market: plans, rented machine types,
@@ -297,15 +215,6 @@ export interface RentedMachineType {
   storageBytes: number;
   /** In dollars, paid by the second from the account's dollar balance. */
   monthlyRent: Price;
-}
-
-/** @deprecated Use `Pricing.usage` and `Pricing.dollars.usdPerCredit`. */
-export interface UsagePricing {
-  currency: "USD";
-  /** A credit's worth, for showing a price in Rool.app's unit. */
-  usdPerCredit: number;
-  /** Every model first, then the other items, in display order. */
-  prices: UsagePrice[];
 }
 
 export type UsagePrice = { id: string; name: string } & (
@@ -504,8 +413,6 @@ export interface McpConnection {
   name: string;
   description?: string;
   hostname: string;
-  /** @deprecated Use hostname. This contains only the hostname, not the full endpoint URL. */
-  url: string;
   logoUrl?: string;
   authentication: McpConnectionAuthenticationSummary;
   createdAt: string;

@@ -86,14 +86,6 @@ export class RoolAccountApi {
     return this.transport.requestJson(`${this.path}/home`, { method: "PUT" });
   }
 
-  /** @deprecated Signing up through an invite no longer leaves a home account
-   *  on plan `none`, the only plan this works on. */
-  startPersonalPlan(): Promise<RoolAccount> {
-    return this.transport.requestJson(`${this.path}/personal-plan`, {
-      method: "POST",
-    });
-  }
-
   /** The account's provider policy, which applies to everyone on its machines, whoever pays. */
   getProviders(): Promise<Providers> {
     return this.transport.requestJson(`${this.path}/providers`);

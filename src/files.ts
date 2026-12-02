@@ -42,12 +42,6 @@ export interface MachineFileCapabilities {
   maxUploadBytes: number | null;
 }
 
-/** @deprecated Use `MachineStorage` from `machine.getStorage()`. */
-export interface MachineStorageUsage {
-  usedBytes: number;
-  availableBytes: number;
-}
-
 export interface MachineFileReadOptions {
   range?: MachineFileRange;
   ifMatch?: string;
@@ -178,8 +172,6 @@ export interface MachineFiles {
   watchDirectory(path: MachineFilePath, listener: (view: MachineDirectoryView) => void, options?: MachineDirectoryWatchOptions): () => void;
   href(path?: MachineFilePath): string;
   options(path?: MachineFilePath): Promise<MachineFileCapabilities>;
-  /** @deprecated Use `machine.getStorage()`, which also reports the plan and a per-area breakdown. */
-  getStorageUsage(signal?: AbortSignal): Promise<MachineStorageUsage>;
   read(
     path: MachineFilePath,
     options?: MachineFileReadOptions,
@@ -242,13 +234,6 @@ const FILE_PROPERTIES = `
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
   <d:prop>${FILE_PROPERTIES}
-  </d:prop>
-</d:propfind>`;
-const STORAGE_PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
-<d:propfind xmlns:d="DAV:">
-  <d:prop>
-    <d:quota-used-bytes/>
-    <d:quota-available-bytes/>
   </d:prop>
 </d:propfind>`;
 
@@ -356,20 +341,6 @@ class SyncedMachineFiles implements MachineFiles {
         "Rool-Max-Upload-Bytes",
       ),
     };
-  }
-
-  async getStorageUsage(signal?: AbortSignal): Promise<MachineStorageUsage> {
-    const response = await this.request(this.href(), {
-      method: "PROPFIND",
-      headers: {
-        "Content-Type": "application/xml; charset=utf-8",
-        Depth: "0",
-      },
-      body: STORAGE_PROPFIND_BODY,
-      signal,
-    });
-    await assertStatus(response, 207);
-    return parseStorageUsage(await response.text());
   }
 
   async read(
@@ -858,26 +829,6 @@ function nonnegativeHeaderInteger(
   const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isSafeInteger(value)) {
     throw new Error(`OPTIONS returned invalid ${name}: ${raw}`);
-  }
-  return value;
-}
-
-function parseStorageUsage(xml: string): MachineStorageUsage {
-  const response = xmlElements(xml, "response")[0];
-  if (response === undefined) {
-    throw new Error("Storage PROPFIND returned no DAV:response");
-  }
-  return {
-    usedBytes: nonnegativeXmlInteger(response, "quota-used-bytes"),
-    availableBytes: nonnegativeXmlInteger(response, "quota-available-bytes"),
-  };
-}
-
-function nonnegativeXmlInteger(xml: string, name: string): number {
-  const raw = requiredXmlText(xml, name);
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`PROPFIND returned invalid DAV:${name}: ${raw}`);
   }
   return value;
 }

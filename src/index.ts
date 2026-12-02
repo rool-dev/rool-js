@@ -54,12 +54,10 @@ export type {
   MachineConversationTurnRole,
   MachineConversationView,
   MachineConversationVisibility,
-  MachinePromptEffort,
   MachineRunEvent,
 } from "./conversations.js";
 export { isRoolObjectPath } from "./structured.js";
 export type {
-  RoolAccountEvent,
   RoolClientEvent,
   RoolEvents,
   RoolUserEvent,
@@ -90,7 +88,6 @@ export type {
   MachineFileUploadProgress,
   MachineFileWriteBody,
   MachineFileWriteOptions,
-  MachineStorageUsage,
 } from "./files.js";
 export type { MachineExecEvent } from "./exec.js";
 export type {
@@ -133,7 +130,6 @@ export type {
   AccountRole,
   AutoRecharge,
   UsagePrice,
-  UsagePricing,
   ClientCompatibility,
   CreateAccountInvite,
   CreateCustomMcpConnection,
@@ -190,23 +186,17 @@ export type {
   Providers,
   Model,
   ModelCatalog,
-  MachineTypeDefinition,
-  Market,
   Offer,
-  PlanCatalog,
-  PlanDefinition,
   Price,
   PricedPlan,
   Pricing,
   PricingMarket,
   RentedMachineType,
-  TopUpDefinition,
   ModelEffort,
   ModelEffortCost,
   AccountSubscription,
   RoolAccount,
   RoolUser,
-  UserAccount,
   UserAppData,
   EmailAccessAddress,
   UserProfile,

@@ -106,8 +106,6 @@ An address has `id`, `email`, `createdAt`, `confirmedAt` and `expiresAt`, with d
 - `dollars`: the top-up range, when and by how much dollars refill the credits, how many days of rent the balance may go below zero, and `usdPerCredit`.
 - `usage`: what calls cost, in dollars for everyone. Models are priced per million input, cached and output tokens; images, searches, page reads and speech per `unit`.
 
-`getPlans()` is deprecated. It returns a copy of the plans frozen on 30 November 2026, for apps released before `getPricing()`, and follows no later change.
-
 ## Teams
 
 A team is an account people share. It pays for what its members do on its machines, and starts with no balance.

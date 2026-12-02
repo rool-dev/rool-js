@@ -32,9 +32,7 @@ import type {
   RoolUser,
   SpeechmaticsToken,
   SpeechmaticsTokenOptions,
-  PlanCatalog,
   Pricing,
-  UserAccount,
   UserAppData,
   UserProfile,
   Voucher,
@@ -128,7 +126,7 @@ export class RoolClient {
 
   async getUser(): Promise<RoolUser> {
     const { id, email, photoUrl, totalCreditsUsed, createdAt, lastActivity } =
-      await this.requestJson<UserAccount>("/v2/me");
+      await this.requestJson<RoolUser>("/v2/me");
     return { id, email, photoUrl, totalCreditsUsed, createdAt, lastActivity };
   }
 
@@ -184,11 +182,6 @@ export class RoolClient {
     await this.request("/v2/me", { method: "DELETE" });
   }
 
-  /** @deprecated Use `deleteUser()`. */
-  deleteAccount(): Promise<void> {
-    return this.deleteUser();
-  }
-
   getProfile(): Promise<UserProfile> {
     return this.requestJson("/v2/me/profile");
   }
@@ -226,15 +219,6 @@ export class RoolClient {
     if (!options.country) return this.requestJson("/v2/pricing");
     return this.requestJson(
       `/v2/pricing?${new URLSearchParams({ country: options.country })}`,
-    );
-  }
-
-  /** @deprecated Use `getPricing()`. This returns a copy of the plans frozen
-   *  on 30 November 2026 and follows no later change. */
-  getPlans(options: { country?: string } = {}): Promise<PlanCatalog> {
-    if (!options.country) return this.requestJson("/v2/plans");
-    return this.requestJson(
-      `/v2/plans?${new URLSearchParams({ country: options.country })}`,
     );
   }
 

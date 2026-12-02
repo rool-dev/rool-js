@@ -73,7 +73,7 @@ if (a.running && b.running) {
 
 `uptimeSeconds` exists for that formula and does not say how long the machine has been up. A machine that does not answer in time fails with `machine_unavailable`; try again shortly.
 
-`machine.getStorage()` reports disk usage against the owner's plan, split into files, conversations, objects, home folders and other. While usage is over the plan, `graceEndsAt` gives the time writes stop; they resume once usage is back under. It replaces the deprecated `machine.files.getStorageUsage()`.
+`machine.getStorage()` reports disk usage against the owner's plan, split into files, conversations, objects, home folders and other. While usage is over the plan, `graceEndsAt` gives the time writes stop; they resume once usage is back under.
 
 `machine.fetchUrl()` fetches a public HTTP or HTTPS URL through Rool and returns a normal `Response`. Non-success HTTP responses are returned rather than thrown, while private network destinations are blocked.
 
@@ -159,7 +159,7 @@ window.open(authorization.authorizationUrl, "_blank");
 
 The optional `description` is limited to 160 characters after whitespace is collapsed and trimmed. Nonempty descriptions are returned on connections.
 
-Supply the full HTTPS endpoint as `url` when creating a connection. Returned connections expose only `hostname` (for example, `mcp.notion.com`), never the full endpoint. The deprecated response field `url` also contains only that hostname.
+Supply the full HTTPS endpoint as `url` when creating a connection. Returned connections expose only `hostname` (for example, `mcp.notion.com`), never the full endpoint.
 
 ### Watch for OAuth completion
 

@@ -21,9 +21,6 @@ export type RoolUserEvent =
       timestamp: number;
     };
 
-/** @deprecated Use `RoolUserEvent`. */
-export type RoolAccountEvent = RoolUserEvent;
-
 export type RoolClientEvent =
   { type: "session"; session: RoolSession } | RoolUserEvent;
 
