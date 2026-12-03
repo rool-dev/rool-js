@@ -1,6 +1,13 @@
 /** The known plans, and any the server adds later. An account with no plan has `team` today; treat `none` the same, the name it will get. */
 export type RoolPlan =
-  "none" | "standard" | "plus" | "pro" | "team" | (string & {});
+  | "none"
+  | "standard"
+  | "plus"
+  | "pro"
+  | "essential"
+  | "scale"
+  | "team"
+  | (string & {});
 export type ClientCompatibility = "ok" | "unsupported";
 
 /** Current or last subscription. The account's plan, not this status, decides access. */
@@ -52,6 +59,11 @@ export interface RoolAccount {
   shutAt: string | null;
   /** End of a granted (not bought) plan, past or present; null if never granted. */
   compedUntil: string | null;
+  /** Rool's Data Processing Agreement: since when it covers the account,
+   *  whether by a business plan or by a grant, and when the cover stops if it
+   *  is ending, as it does some time after the account leaves a business
+   *  plan. Null when it does not cover the account. */
+  dpa: { since: string; basis: "plan" | "grant"; until: string | null } | null;
   /** The last hourly refill, or the account's creation on plans without one. */
   refilledAt: string;
 }
@@ -151,6 +163,9 @@ export type Market =
  *  product in the App Store, whose price comes from StoreKit. */
 export interface Offer {
   price: Price | null;
+  /** Tax is added to the price at checkout, where any applies; otherwise the
+   *  price includes it. */
+  taxOnTop: boolean;
   appleProductId: string | null;
 }
 
@@ -161,7 +176,7 @@ export interface PlanDefinition {
   name: string;
   /** The monthly subscription in the caller's market; null for a plan not
    *  sold there, such as a free one. */
-  subscription: Offer | null;
+  subscription: Omit<Offer, "taxOnTop"> | null;
   /** Plan ids to offer this plan's subscribers, cheapest first. Stepping down
    *  goes through the store's subscription management. */
   upgrades: string[];
@@ -185,7 +200,7 @@ export interface PlanDefinition {
 }
 
 /** @deprecated The credit pack is no longer sold; dollars are, see `Pricing.dollars`. */
-export interface TopUpDefinition extends Offer {
+export interface TopUpDefinition extends Omit<Offer, "taxOnTop"> {
   id: string;
   credits: number;
 }
@@ -215,8 +230,12 @@ export interface PlanCatalog {
  *  dollars and the price of each call. */
 export interface Pricing {
   market: PricingMarket;
-  /** The plans an account may be on, cheapest first. */
+  /** The consumer plans, cheapest first. */
   plans: PricedPlan[];
+  /** The business plans, cheapest first, which come with Rool's Data
+   *  Processing Agreement. An account on any consumer plan may buy one that
+   *  has a `subscription`. An account's `plan` may be in either list. */
+  businessPlans: PricedPlan[];
   /** An account without a plan: no refill and no new free machines. */
   noPlan: {
     /** How far its dollars refill its credits. */
@@ -269,8 +288,10 @@ export interface PricedPlan {
    *  goes through the store's subscription management. */
   upgrades: string[];
   /** `start` is given at signup and is what a new subscription raises the
-   *  credits to; the hourly refill stops at `cap`. */
-  credits: { start: number; hourly: number; cap: number };
+   *  credits to; the hourly refill stops at `cap`. A plan with `monthly`
+   *  credits has no hourly refill: each paid month raises the credits to
+   *  `monthly`, and credits left from the month before are not added on top. */
+  credits: { start: number; hourly: number; monthly: number; cap: number };
   /** The machines the plan gives, and what each of them has. Machines beyond
    *  `count` are rented. */
   freeMachines: {
