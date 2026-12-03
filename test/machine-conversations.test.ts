@@ -195,3 +195,26 @@ test("explicit creation can prepare instructions before prompting", async () => 
     responseSchema: { type: "object" },
   });
 });
+
+test("prompt accepts any clean absolute attachment path and attachment-only prompts", async () => {
+  const { agent, requests } = await setupAgent(() => new Response(null, { status: 202 }));
+  const chat = agent.conversation("chat");
+  await chat.prompt("", { attachments: ["/tmp/photo.png", "/home/user/My Report.pdf"] });
+  assert.deepEqual(requests, [{
+    path: `${collectionPath}/chat/run`,
+    method: "POST",
+    body: {
+      content: [
+        { type: "attachment", path: "/tmp/photo.png" },
+        { type: "attachment", path: "/home/user/My Report.pdf" },
+      ],
+    },
+  }]);
+  await assert.rejects(chat.prompt(""), /Prompt text or attachments are required/);
+  for (const bad of ["/", "relative.txt", "/a/b/", "/a//b", "/a/../b", "/a/./b", "/a\0b"]) {
+    await assert.rejects(
+      chat.prompt("hi", { attachments: [bad as `/${string}`] }),
+      /Invalid attachment path/,
+    );
+  }
+});

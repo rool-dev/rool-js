@@ -17,7 +17,7 @@ export type MachineConversationVisibility = "private" | "shared";
 
 export type MachineConversationContentPart =
   | { type: "text"; text: string }
-  | { type: "attachment"; path: MachineFilePath; mime?: string }
+  | { type: "attachment"; path: MachineFilePath }
   | {
       type: "tool_call";
       id: string;
@@ -347,16 +347,18 @@ export class MachineConversations implements MachineAgent {
     text: string,
     options: MachineConversationPromptOptions,
   ): Promise<void> {
-    if (!text) throw new Error("Prompt text is required");
+    const attachments = options.attachments ?? [];
+    if (!text && attachments.length === 0) {
+      throw new Error("Prompt text or attachments are required");
+    }
     if (options.effort && !options.model) {
       throw new Error("Prompt effort requires a model");
     }
-    const attachments = options.attachments ?? [];
     for (const path of attachments) validateAttachment(path);
 
     const input = {
       content: [
-        { type: "text", text },
+        ...(text ? [{ type: "text" as const, text }] : []),
         ...attachments.map((path) => ({ type: "attachment" as const, path })),
       ],
       ...(options.model ? { model: options.model } : {}),
@@ -785,12 +787,14 @@ function validateInstructions(instructions: string): void {
 }
 
 function validateAttachment(path: MachineFilePath): void {
-  const supported =
-    path.startsWith("/space/") || path.startsWith("/rool-drive/");
-  if (!supported) {
-    throw new Error(
-      `Prompt attachments must be under /space or /rool-drive: ${path}`,
-    );
+  if (
+    typeof path !== "string" ||
+    !path.startsWith("/") ||
+    path.length <= 1 ||
+    path.includes("\0") ||
+    path.slice(1).split("/").some((segment) => !segment || segment === "." || segment === "..")
+  ) {
+    throw new Error(`Invalid attachment path: ${path}`);
   }
 }
 

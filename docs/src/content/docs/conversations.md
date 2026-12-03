@@ -59,7 +59,7 @@ await conversation.prompt("Summarize the report", {
 
 A conversation is **private** to its creator by default. A **shared** conversation is visible to the machine's members. Names and visibility can be changed without changing its turns.
 
-`prompt()` returns once Rool accepts the run. The run belongs to the machine, so it continues if the client disconnects. Attachments are paths to existing files under `/space` or `/rool-drive`; upload the file first rather than passing its bytes to `prompt()`.
+`prompt()` returns once Rool accepts the run. The run belongs to the machine, so it continues if the client disconnects. Attachments are absolute paths to existing files on the machine; upload the file first rather than passing its bytes to `prompt()`. You can pass an empty string for `text` when sending attachments on their own.
 
 Prompt options can select a `model` and one of its `effort` ids from `machine.getModels()` (the defaults apply when omitted; an `effort` needs its `model`), request output matching a JSON Schema, or replace a previous user turn. Structured responses appear as a `json` content part. Conversation content may also contain text, attachments, tool calls, and tool results, so consumers should switch on each part's `type`.
 
