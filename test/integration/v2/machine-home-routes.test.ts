@@ -18,7 +18,7 @@ test("API DAV homes preserve identity permissions, hidden contents and live sync
   const peer = peerClient.machine(created.id);
   const stops: (() => void)[] = [];
   try {
-    const invite = await machine.invites.create({ role: "admin", expiresInDays: 1, maxUses: 1 });
+    const invite = await machine.invites.create({ role: "editor", expiresInDays: 1, maxUses: 1 });
     const inviteToken = new URL(invite.url).pathname.split("/").at(-1);
     assert(inviteToken, "created invite URL should contain its token");
     await peerClient.redeemInvite(inviteToken);

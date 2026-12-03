@@ -233,7 +233,7 @@ export interface ModelCatalog {
   models: Model[];
 }
 
-export type MachineRole = "owner" | "admin" | "editor" | "viewer";
+export type MachineRole = "editor" | "viewer";
 export type MachineLifecycleState = "active" | "locked";
 export type MachineMeta = Record<string, unknown>;
 
@@ -248,7 +248,6 @@ export interface MachineSummary {
   /** The machine's own icon, a data URI of a WebP, PNG or JPEG picture; null without one. */
   icon: string | null;
   role: MachineRole;
-  ownerId: string;
   /** The account that pays for the machine. */
   accountId: string;
   /** The account that pays for the user's work on it: the machine's account
@@ -276,7 +275,7 @@ export interface MachineCreation extends MachineSettings {
    *  takes one of the plan's free machines. Required on an account with no
    *  plan, where a copy defaults to the original's. */
   type?: string | null;
-  /** An account the user is on the roster of; by default their home account
+  /** An account the user administers; by default their home account
    *  (a duplicate goes where its original's work is paid from). */
   accountId?: string | null;
   /** A machine image of the paying account to boot on; the stock system by default. */
@@ -348,7 +347,7 @@ export interface MachineMemberRoleConfiguration {
   role: MachineRole;
 }
 
-export type MachineInviteRole = Exclude<MachineRole, "owner">;
+export type MachineInviteRole = MachineRole;
 export type MachineInviteEmailStatus =
   "sent" | "not_configured" | "failed" | "cooldown" | "rate_limited";
 
@@ -459,7 +458,6 @@ export interface AccountMachine {
   id: string;
   name: string;
   hostname: string;
-  ownerId: string;
   /** The admin's own role on it; null when they are not a member. */
   role: MachineRole | null;
   memberCount: number;

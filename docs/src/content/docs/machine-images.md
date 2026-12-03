@@ -68,7 +68,7 @@ A new machine can start on a machine image with `createMachine({ name, machineIm
 
 ### Making and changing one
 
-Revisions are made on a machine, by its agent or in its shell with `rool-machine-image`. A machine image is checked out as a tree in a folder of the machine's drive: `steps/`, one shell step per file, and `files/`, which mirrors `/`. `rool-machine-image check` builds a tree without saving it, and `rool-machine-image save` builds it and adds the revision to the tree's machine image; `save-as` makes a new machine image from a tree. A save moves no machine: `rool-machine-image use <machine-image> <rev>` runs a revision on one. Only the machine's owner can check or save, on a plan that includes it.
+Revisions are made on a machine, by its agent or in its shell with `rool-machine-image`. A machine image is checked out as a tree in a folder of the machine's drive: `steps/`, one shell step per file, and `files/`, which mirrors `/`. `rool-machine-image check` builds a tree without saving it, and `rool-machine-image save` builds it and adds the revision to the tree's machine image; `save-as` makes a new machine image from a tree. A save moves no machine: `rool-machine-image use <machine-image> <rev>` runs a revision on one. Checking, saving and switching machine images require an admin of the machine's paying account, on a plan that includes the operation. Account admins also manage the account's machine-image library. Running the build tools through an agent or shell also requires editor access to the machine.
 
 A new revision runs nowhere until a machine is moved onto it or `setDefaultRevision()` moves the machines that follow the default.
 

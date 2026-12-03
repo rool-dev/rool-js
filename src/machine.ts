@@ -54,6 +54,7 @@ import {
 
 export interface MachineSettingsApi {
   get(): Promise<MachineSettings>;
+  /** Rename the machine, as an admin of its paying account. */
   replace(settings: MachineSettings): Promise<MachineSettings>;
   /** A JSON object of at most 16 KiB; null returns it to its machine image's, or the app's. */
   setTheme(theme: MachineTheme | null): Promise<MachineTheme | null>;
@@ -117,16 +118,19 @@ export interface MachineCheckpointsApi {
 
 export interface MachineMembersApi {
   list(): Promise<MachineMember[]>;
-  /** Takers of the paying team's open invites that put them here; admins only. */
+  /** Takers of the paying team's open invites that put them here; account admins only. */
   pending(): Promise<PendingMachineMember[]>;
   getRole(userId: string): Promise<MachineMemberRoleConfiguration>;
+  /** Account admins only; can also add a member of the paying account directly. */
   replaceRole(
     userId: string,
     configuration: MachineMemberRoleConfiguration,
   ): Promise<MachineMemberRoleConfiguration>;
+  /** Account admins can remove anyone; any machine member can leave. */
   remove(userId: string): Promise<void>;
 }
 
+/** Machine invitations are managed by admins of the paying account. */
 export interface MachineInvitesApi {
   list(): Promise<MachineInvite[]>;
   create(invite: CreateMachineInvite): Promise<CreatedMachineInvite>;
@@ -280,7 +284,7 @@ export class RoolMachine {
     await this.transport.request(`${this.path}/stop`, { method: "POST" });
   }
 
-  /** Run a command as the authenticated member (owner/admin) and collect its output as text. */
+  /** Run a command as the authenticated editor and collect its output as text. */
   async exec(options: MachineExecOptions): Promise<MachineExecResult> {
     const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
     const output = { stdout: "", stderr: "" };
@@ -321,6 +325,7 @@ export class RoolMachine {
     return this.transport.requestJson(this.path);
   }
 
+  /** Delete the machine, as an admin of its paying account. */
   async delete(): Promise<void> {
     await this.transport.request(this.path, { method: "DELETE" });
     this.disposeFiles();
@@ -360,12 +365,15 @@ export class RoolMachine {
     });
   }
 
-  setHostname(hostname: string): Promise<MachineSummary> {
-    return this.transport.requestJson(`${this.path}/hostname`, {
+  /** Account admins only. Returns no summary when the caller is not a machine member. */
+  async setHostname(hostname: string): Promise<MachineSummary | void> {
+    const response = await this.transport.request(`${this.path}/hostname`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ hostname }),
     });
+    if (response.status === 204) return;
+    return response.json();
   }
 
   fetchUrl(url: string, init: MachineFetchInit = {}): Promise<Response> {

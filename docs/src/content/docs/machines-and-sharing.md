@@ -13,9 +13,9 @@ const machine = client.machine(created.id);
 
 ## Lifecycle
 
-Machine settings currently contain the name and are replaced as a whole. A machine also has a globally unique hostname used for a variety of public facing features. Set it with `machine.setHostname("research-notes")`. Hostnames contain 1 to 30 lowercase letters, numbers, or hyphens, cannot start or end with a hyphen, and cannot use a reserved name. Machine summaries include the resulting external [WebDAV endpoint](/files/#connect-an-external-webdav-client) as `webDavUrl`.
+Machine settings currently contain the name and are replaced as a whole. Renaming a machine and changing its hostname require an admin of its paying account. A machine also has a globally unique hostname used for a variety of public facing features. Set it with `machine.setHostname("research-notes")`. Hostnames contain 1 to 30 lowercase letters, numbers, or hyphens, cannot start or end with a hyphen, and cannot use a reserved name. `setHostname()` returns the updated summary, or `undefined` when the account admin is not a machine member. Use `client.account(accountId).listMachines()` to see the change in that case.
 
-`duplicate()` copies the machine's current files and conversations into an independent machine owned only by the person making the copy. Sharing does not carry over. The copy goes to the account that pays for the person's work on the original, unless `accountId` says otherwise, and the person must be an admin of that account (`account_admin_required`): a team's member copying its machine names their home account. On an account with no plan the copy takes the original's `type` unless one is given.
+`duplicate()` lets an editor copy the machine's current files and conversations into an independent machine with the person making the copy as its only member, with the `editor` role. Sharing does not carry over. The copy goes to the account that pays for the person's work on the original, unless `accountId` says otherwise, and the person must be an admin of that account (`account_admin_required`): a team's member copying its machine names their home account. On an account with no plan the copy takes the original's `type` unless one is given.
 
 `machine.move(accountId)` moves a machine to another account. It takes an admin of both accounts. When the two accounts are on different plans, the move stops the machine, so requests running in it fail with `machine_stopped`. A machine moving into an account that has a plan takes one of the plan's free machines, whether or not it was rented before, and gets the plan's hardware when it next starts; the move fails with `machine_limit_exceeded` when no free machine is left. A machine moving into an account with no plan is rented there at the type it has, so that account's dollar balance must cover its rent (`insufficient_balance`).
 
@@ -34,7 +34,7 @@ if (replacedCheckpointId)
   await machine.checkpoints.restore(replacedCheckpointId);
 ```
 
-Deleting a machine requires its owner, or an admin of the account that pays for it, and stops any file watch held by that handle. An account's admins can also make any member the owner, with `members.replaceRole(userId, { role: "owner" })`, and put themselves on any of its machines.
+Deleting a machine requires an admin of the account that pays for it, and stops any file watch held by that handle.
 
 ## Theme, icon and instructions
 
@@ -55,7 +55,7 @@ The same values are still in `machine.metadata`, as the keys `theme`, `image` an
 
 ## Power and resources
 
-A machine starts when something needs it and stops on its own when idle. `machine.stop()` shuts it down now, after saving its state. Owners, admins and editors can stop a machine. The next request that needs the machine starts it again. A request that is running in the machine when it stops, whether through `stop()`, a restore or going idle, fails with the problem code `machine_stopped` and can be retried.
+A machine starts when something needs it and stops on its own when idle. `machine.stop()` shuts it down now, after saving its state. Editors can stop a machine. The next request that needs the machine starts it again. A request that is running in the machine when it stops, whether through `stop()`, a restore or going idle, fails with the problem code `machine_stopped` and can be retried.
 
 `machine.getResources()` reports the machine's CPU and memory as the machine itself sees them. Reading it never starts a stopped machine, which then reports `{ running: false }`, and it does not keep a running one awake. CPU time is cumulative, so compute load from two readings:
 
@@ -73,13 +73,13 @@ if (a.running && b.running) {
 
 `uptimeSeconds` exists for that formula and does not say how long the machine has been up. A machine that does not answer in time fails with `machine_unavailable`; try again shortly.
 
-`machine.getStorage()` reports disk usage against the owner's plan, split into files, conversations, objects, home folders and other. While usage is over the plan, `graceEndsAt` gives the time writes stop; they resume once usage is back under.
+`machine.getStorage()` reports disk usage against the paying account's plan, split into files, conversations, objects, home folders and other. While usage is over the plan, `graceEndsAt` gives the time writes stop; they resume once usage is back under.
 
 `machine.fetchUrl()` fetches a public HTTP or HTTPS URL through Rool and returns a normal `Response`. Non-success HTTP responses are returned rather than thrown, while private network destinations are blocked.
 
 ## Run Linux commands
 
-`machine.exec()` runs a Bash command as the authenticated member's Linux user. The caller must be an owner or admin. It does not grant root privileges.
+`machine.exec()` runs a Bash command as the authenticated member's Linux user. The caller must be an editor. It does not grant root privileges.
 
 ```typescript
 import type { MachineExecResult } from "@rool-dev/sdk";
@@ -122,7 +122,7 @@ The command is Bash source. Pass untrusted text through `stdin` rather than inte
 
 ### Connect a provider
 
-Owners and admins can connect a machine to a provider. List the providers available to the signed-in user and let them choose one:
+Editors can connect a machine to a provider. List the providers available to the signed-in user and let them choose one:
 
 ```typescript
 const providers = await client.listMcpProviders();
@@ -180,16 +180,18 @@ Connection summaries expose header names or OAuth authorization details, never s
 
 ## Members and invites
 
-The four machine roles are deliberately simple:
+There are two machine roles:
 
-- **owner** — full control, including deletion
-- **admin** — can edit the machine and manage its members and invites
-- **editor** — can change files and prompt the agent
-- **viewer** — can read shared machine data
+- **editor** — can change files and metadata, prompt agents, run shell commands and scheduled jobs, configure connectors, stop the machine, restore checkpoints, and copy it to an account they administer
+- **viewer** — can read shared machine data, list members and checkpoints, use connectors, and fetch URLs
 
-Owners and admins create either a shareable link or an email invite with `machine.invites.create()`. An invite chooses the new member's role and can limit its lifetime or number of uses. Keep the returned `url`; listed invites intentionally do not reveal it again.
+Both roles can leave the machine. Filesystem permissions still restrict access to private files.
 
-An app can preview an invite before sign-in with `client.getInvitePreview(token)`. After sign-in, `client.redeemInvite(token)` adds or updates the member. Admins can list and revoke invites, change member roles, and remove members. Any non-owner member can also remove themselves; ownership cannot be assigned through the role API. On a team machine, `members.replaceRole(userId, { role })` on a member of the team who is not yet on the machine adds them outright, with no invite to accept: joining the team was the acceptance. For anyone else it fails with `invite_required`. The reverse holds for machine invites: creating one for an email that is on the paying team's roster, or on one of its open team invites, fails with `account_member`; add them, or put the machine on their team invite. `members.pending()` lists, for machine admins and the paying team's admins, the takers of open team invites that put them on the machine.
+Admins of the paying account manage the machine's name, hostname, hardware, deletion, moves, members, invites, machine images, and all WebDAV credentials. Account administration alone does not grant access to files, conversations, shell execution or connector configuration. An account admin can join a machine with `members.replaceRole(theirUserId, { role: "editor" })` when they need content access. Use [the server's permission answers](/client-and-account/#permissions), not role comparisons, to decide which controls to show.
+
+Account admins create either a shareable link or an email invite with `machine.invites.create()`. An invite chooses the new member's role and can limit its lifetime or number of uses. Keep the returned `url`; listed invites intentionally do not reveal it again.
+
+An app can preview an invite before sign-in with `client.getInvitePreview(token)`. After sign-in, `client.redeemInvite(token)` adds or updates the member. Account admins can list and revoke invites, change member roles, and remove members. Any machine member can also remove themselves, including the person who created the machine. On a team machine, `members.replaceRole(userId, { role })` on a member of the team who is not yet on the machine adds them outright, with no invite to accept: joining the team was the acceptance. For anyone else it fails with `invite_required`. The reverse holds for machine invites: creating one for an email that is on the paying team's roster, or on one of its open team invites, fails with `account_member`; add them, or put the machine on their team invite. `members.pending()` lists, for the paying account's admins, the takers of open team invites that put them on the machine.
 
 ## Search a machine
 

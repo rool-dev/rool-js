@@ -27,7 +27,7 @@ async function main(): Promise<void> {
   const created = machineCleanup.track(await client.createMachine({ name }));
   assertMachineSummary(created);
   assert.equal(created.name, name);
-  assert.equal(created.role, "owner");
+  assert.equal(created.role, "editor");
   assert.equal(created.memberCount, 1);
 
   const machines = await client.listMachines();
@@ -88,6 +88,7 @@ async function main(): Promise<void> {
   } else {
     const hostname = `sdk-${Date.now()}`;
     const withHostname = await machine.setHostname(hostname);
+    assert(withHostname);
     assertMachineSummary(withHostname);
     assert.equal(withHostname.hostname, hostname);
     assert(withHostname.inboundEmailAddress.startsWith(`${hostname}@`));
@@ -115,7 +116,7 @@ async function main(): Promise<void> {
   );
   assertMachineSummary(duplicate);
   assert.notEqual(duplicate.id, created.id);
-  assert.equal(duplicate.role, "owner");
+  assert.equal(duplicate.role, "editor");
   if (customHostname) {
     const taken = (await machine.get()).hostname;
     await expectProblem(

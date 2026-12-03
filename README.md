@@ -80,7 +80,7 @@ For a quick task, `await agent.prompt("Summarize the files in /rool-drive.")` st
 
 ## Run a Linux command
 
-Owners and admins can execute Bash commands directly, without an agent:
+Editors can execute Bash commands directly, without an agent:
 
 ```typescript
 const result = await machine.exec({

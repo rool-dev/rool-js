@@ -7,22 +7,22 @@ import type { MachineInvite, MachineMember } from "../../../src/index.js";
 import { assertIsoDate, expectProblem } from "./assertions.js";
 import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
-const ownerClient = createTestClient("primary");
+const primaryClient = createTestClient("primary");
 const memberClient = createTestClient("member");
 const publicClient = createTestClient(null);
-const machineCleanup = new MachineCleanup(ownerClient);
+const machineCleanup = new MachineCleanup(primaryClient);
 
 function assertMember(member: MachineMember): void {
   assert.equal(typeof member.userId, "string");
   assert.equal(typeof member.email, "string");
   assert(member.name === null || typeof member.name === "string");
-  assert(["owner", "admin", "editor", "viewer"].includes(member.role));
+  assert(["editor", "viewer"].includes(member.role));
   assert(member.photoUrl === null || typeof member.photoUrl === "string");
 }
 
 function assertInvite(invite: MachineInvite): void {
   assert.equal(typeof invite.id, "string");
-  assert(["admin", "editor", "viewer"].includes(invite.role));
+  assert(["editor", "viewer"].includes(invite.role));
   assert(invite.email === null || typeof invite.email === "string");
   assert.equal(typeof invite.createdById, "string");
   assertIsoDate(invite.createdAt);
@@ -46,36 +46,36 @@ function assertListedInvite(invite: MachineInvite): void {
 }
 
 async function main(): Promise<void> {
-  const owner = await ownerClient.getUser();
+  const primary = await primaryClient.getUser();
   const member = await memberClient.getUser();
-  const ownerProfile = await ownerClient.getProfile();
+  const primaryProfile = await primaryClient.getProfile();
   const memberProfile = await memberClient.getProfile();
   assert.notEqual(
-    owner.id,
+    primary.id,
     member.id,
     "member token must belong to another user",
   );
   const machine = machineCleanup.track(
-    await ownerClient.createMachine({
+    await primaryClient.createMachine({
       name: `SDK member routes ${Date.now()}`,
     }),
   );
-  const ownerMachine = ownerClient.machine(machine.id);
+  const primaryMachine = primaryClient.machine(machine.id);
   const memberMachine = memberClient.machine(machine.id);
 
   console.log("Creating and listing a machine invite...");
-  const invite = await ownerMachine.invites.create({
+  const invite = await primaryMachine.invites.create({
     role: "editor",
     expiresInDays: 1,
     maxUses: 2,
   });
   assertInvite(invite);
-  assert.equal(invite.createdById, owner.id);
+  assert.equal(invite.createdById, primary.id);
   assert.equal(invite.role, "editor");
   assert.equal(invite.maxUses, 2);
   assert.equal(invite.emailStatus, null);
 
-  const emailInvite = await ownerMachine.invites.create({
+  const emailInvite = await primaryMachine.invites.create({
     role: "viewer",
     email: member.email,
     expiresInDays: 1,
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   assert.equal(emailInvite.maxUses, 1);
   assert.notEqual(emailInvite.emailStatus, null);
 
-  const listedInvites = await ownerMachine.invites.list();
+  const listedInvites = await primaryMachine.invites.list();
   assert.equal(listedInvites.length, 2);
   listedInvites.forEach(assertListedInvite);
   assert(listedInvites.some((item) => item.id === invite.id));
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
   const emailPreview = await publicClient.getInvitePreview(emailToken);
   assert.equal(emailPreview.machineId, machine.id);
   assert.equal(emailPreview.email, member.email);
-  await ownerMachine.invites.revoke(emailInvite.id);
+  await primaryMachine.invites.revoke(emailInvite.id);
 
   console.log("Redeeming the invite and replacing the member role...");
   assert.deepEqual(await memberClient.redeemInvite(token), {
@@ -112,57 +112,76 @@ async function main(): Promise<void> {
     status: "joined",
   });
 
-  const members = await ownerMachine.members.list();
+  const members = await primaryMachine.members.list();
   members.forEach(assertMember);
   assert.equal(members.length, 2);
-  const listedOwner = members.find((item) => item.userId === owner.id);
+  const listedPrimary = members.find((item) => item.userId === primary.id);
   const listedMember = members.find((item) => item.userId === member.id);
-  assert.equal(listedOwner?.name, ownerProfile.name);
-  assert.equal(listedOwner?.role, "owner");
+  assert.equal(listedPrimary?.name, primaryProfile.name);
+  assert.equal(listedPrimary?.role, "editor");
   assert.equal(listedMember?.name, memberProfile.name);
   assert.equal(listedMember?.role, "editor");
-  assert.deepEqual(await ownerMachine.members.getRole(member.id), {
+  assert.deepEqual(await primaryMachine.members.getRole(member.id), {
     role: "editor",
   });
+  for (const operation of [
+    () => memberMachine.invites.create({ role: "viewer" }),
+    () => memberMachine.members.replaceRole(primary.id, { role: "viewer" }),
+    () => memberMachine.members.remove(primary.id),
+    () => memberMachine.delete(),
+  ]) {
+    await expectProblem(operation, 403, "forbidden");
+  }
   assert.deepEqual(
-    await ownerMachine.members.replaceRole(member.id, { role: "viewer" }),
+    await primaryMachine.members.replaceRole(member.id, { role: "viewer" }),
     { role: "viewer" },
   );
   assert.deepEqual(await memberMachine.members.getRole(member.id), {
     role: "viewer",
   });
   await expectProblem(
-    () => ownerMachine.members.replaceRole("missing-user", { role: "editor" }),
+    () => primaryMachine.members.replaceRole("missing-user", { role: "editor" }),
     409,
     "invite_required",
   );
-  await expectProblem(
-    () => ownerMachine.members.replaceRole(owner.id, { role: "editor" }),
-    409,
-    "role_not_replaceable",
+
+  console.log("Managing the machine without content access...");
+  assert.deepEqual(
+    await primaryMachine.members.replaceRole(primary.id, { role: "viewer" }),
+    { role: "viewer" },
   );
-  await expectProblem(
-    () => ownerMachine.members.remove(owner.id),
-    409,
-    "membership_not_removable",
+  await primaryMachine.members.remove(primary.id);
+  await expectProblem(() => primaryMachine.get(), 403, "forbidden");
+  assert.deepEqual(
+    (await primaryMachine.members.list()).map((item) => item.userId),
+    [member.id],
   );
+  assert.equal((await primaryMachine.invites.list()).length, 1);
+  const accountMachine = (await primaryClient.account(machine.accountId).listMachines())
+    .find((item) => item.id === machine.id);
+  assert.equal(accountMachine?.role, null);
+  assert.deepEqual(
+    await primaryMachine.members.replaceRole(primary.id, { role: "editor" }),
+    { role: "editor" },
+  );
+  assert.equal((await primaryMachine.get()).role, "editor");
 
   console.log("Leaving the machine and revoking the invite...");
   await memberMachine.members.remove(member.id);
   assert.deepEqual(
-    (await ownerMachine.members.list()).map((item) => item.userId),
-    [owner.id],
+    (await primaryMachine.members.list()).map((item) => item.userId),
+    [primary.id],
   );
 
-  await ownerMachine.invites.revoke(invite.id);
-  assert.deepEqual(await ownerMachine.invites.list(), []);
+  await primaryMachine.invites.revoke(invite.id);
+  assert.deepEqual(await primaryMachine.invites.list(), []);
   await expectProblem(
     () => publicClient.getInvitePreview(token),
     410,
     "invite_revoked",
   );
 
-  await ownerMachine.delete();
+  await primaryMachine.delete();
   machineCleanup.forget(machine.id);
   console.log("\n✅ SDK member and invite route smoke tests passed.");
 }

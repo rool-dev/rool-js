@@ -61,12 +61,6 @@ The client also has top-level helpers for greetings, Speechmatics tokens, invite
 
 `client.acl.watch(listener)` keeps a `{ acl, loading, error }` view current. `acl` is `null` while permissions are unknown, invalidated or failed to load. Call the returned unsubscribe function when the signed-in user changes.
 
-### API token permissions
-
-`client.account(id).apiTokens.getGrantableActions()` returns the actions the signed-in person may grant to an account-wide API token, as `{ id, description }` entries. Pass `{ machineId }` for actions grantable on one machine of the account. Use these when choosing grants for `apiTokens.create()` or `apiTokens.update()`.
-
-This discovery requires human authentication, not an API token. To inspect what the current caller may do, use `client.acl` instead.
-
 ### Email access
 
 Users can prompt machines by email from their account's address. `client.emailAccess` manages extra addresses for this. Each must be confirmed through an emailed link before use, and none of them changes the sign-in email.
@@ -126,7 +120,7 @@ Members only see the team's machines they are on. Every roster change sends `acc
 
 - `members.list()` returns the roster.
 - `members.setRole(userId, role)` makes someone an `admin` or a `member` and returns the role the server recorded. An account always keeps one admin (`last_account_admin`).
-- `members.remove(userId)` takes someone off the roster and off every machine of the account. A member leaves by removing themselves. Machines they own there need another owner first (`member_owns_machines`).
+- `members.remove(userId)` takes someone off the roster and off every machine of the account. A member leaves by removing themselves. The last account admin cannot leave (`last_account_admin`).
 - `members.setDailyLimit(userId, usd)` caps what a member, admins included, spends on the team in any 24 hours; `null` lifts it. Spend at the cap fails as out of money until charges age out of the window. It fails with `invalid_member_limit` for anything but null or dollars from 0 up, and with `account_member_not_found` for someone not on the roster or on an account with one member.
 
 Each member's `spentUsd` on the roster is their charges in the last 24 hours, kept whether or not they have a cap. The user's own `RoolAccount` carries both figures.

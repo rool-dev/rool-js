@@ -23,8 +23,8 @@ export interface AccountMembersApi {
   /** Admins only, on any member including themselves; null lifts the cap. */
   setDailyLimit(userId: string, usd: number | null): Promise<number | null>;
   /** An admin removing someone, or a member leaving with their own user id.
-   *  The member leaves every machine of the account; machines they own there
-   *  need another owner first. Someone leaving their home gets another. */
+   *  The member leaves every machine of the account. The last account admin
+   *  cannot leave. Someone leaving their home gets another. */
   remove(userId: string): Promise<void>;
 }
 

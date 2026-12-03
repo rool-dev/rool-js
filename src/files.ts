@@ -6,7 +6,7 @@ export type MachineFileRange =
   { start: number; end?: number } | { suffixLength: number };
 
 export type MachineFileAccessAudience =
-  "resource-owner" | "machine-admins" | "machine-editors" | "machine-members";
+  "resource-owner" | "machine-editors" | "machine-members";
 
 export interface MachineFileAccess {
   currentUser: { read: boolean; write: boolean };
@@ -896,7 +896,6 @@ function fileInfoFromResponse(
 
 const ACCESS_AUDIENCES: readonly MachineFileAccessAudience[] = [
   "resource-owner",
-  "machine-admins",
   "machine-editors",
   "machine-members",
 ];

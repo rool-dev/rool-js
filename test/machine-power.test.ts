@@ -25,7 +25,7 @@ test("stop posts to the machine's stop route", async () => {
 });
 
 test("setType sends the type and returns the member's summary", async () => {
-  const summary = { id: "m1", machineType: "R1", role: "admin" };
+  const summary = { id: "m1", machineType: "R1", role: "editor" };
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {
@@ -55,6 +55,38 @@ test("setType still rejects permission failures", async () => {
     detail: "You don't have permission to change this machine's hardware type.",
   }, 403));
   await assert.rejects(client.machine("m1").setType("R1"), { status: 403, code: "forbidden" });
+});
+
+test("setHostname sends the hostname and returns the member's summary", async () => {
+  const summary = { id: "m1", hostname: "research", role: "editor" };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/machines/m1/hostname");
+      assert.equal(init?.method, "PUT");
+      assert.deepEqual(JSON.parse(init?.body as string), { hostname: "research" });
+      return json(summary);
+    },
+  });
+  assert.deepEqual(await client.machine("m1").setHostname("research"), summary);
+});
+
+test("setHostname accepts no content for a non-member account admin", async () => {
+  const client = clientAnswering({ method: "PUT", path: "/v2/machines/m1/hostname" }, () => new Response(null, { status: 204 }));
+  assert.equal(await client.machine("m1").setHostname("research"), undefined);
+});
+
+test("setHostname still rejects an empty JSON response", async () => {
+  const client = clientAnswering({ method: "PUT", path: "/v2/machines/m1/hostname" }, () => new Response(null, { status: 200 }));
+  await assert.rejects(client.machine("m1").setHostname("research"), SyntaxError);
+});
+
+test("setHostname still rejects permission failures", async () => {
+  const client = clientAnswering({ method: "PUT", path: "/v2/machines/m1/hostname" }, () => json({
+    type: "about:blank", title: "Forbidden", status: 403, code: "forbidden",
+    detail: "You don't have permission to change this machine's hostname.",
+  }, 403));
+  await assert.rejects(client.machine("m1").setHostname("research"), { status: 403, code: "forbidden" });
 });
 
 test("getResources returns the reading as sent", async () => {
