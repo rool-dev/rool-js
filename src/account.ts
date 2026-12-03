@@ -91,12 +91,15 @@ export class RoolAccountApi {
     );
   }
 
-  rename(name: string): Promise<RoolAccount> {
-    return this.transport.requestJson(this.path, {
+  /** Returns the updated account, or nothing for a token without account.read. */
+  async rename(name: string): Promise<RoolAccount | void> {
+    const response = await this.transport.request(this.path, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
     });
+    if (response.status === 204) return;
+    return response.json();
   }
 
   /** Delete the account, as one of its admins. Refused while it has machines

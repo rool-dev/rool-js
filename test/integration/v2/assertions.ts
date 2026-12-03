@@ -20,7 +20,7 @@ export function assertMachineSummary(machine: MachineSummary): void {
   assert.equal(typeof machine.inboundEmailAddress, "string");
   assert(machine.inboundEmailAddress.startsWith(`${machine.hostname}@`));
   assert.deepEqual(machine.meta, {});
-  assert(["editor", "viewer"].includes(machine.role));
+  assert(machine.role === "editor" || machine.role === "viewer");
   assert.equal(typeof machine.size, "number");
   assertIsoDate(machine.createdAt, "machine.createdAt");
   assertIsoDate(machine.updatedAt, "machine.updatedAt");

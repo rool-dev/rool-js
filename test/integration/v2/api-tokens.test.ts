@@ -54,7 +54,7 @@ test("local grant discovery and cross-client token watcher", { timeout: 30_000 }
     await writer.account(accountId).apiTokens.rename(id, "SDK renamed");
     await until(() => !!view?.tokens.some(token => token.id === id && token.name === "SDK renamed"));
     const tokenClient = new RoolClient({ apiUrl, apiToken: created.token });
-    await tokenClient.account(accountId).get();
+    assert.equal((await tokenClient.account(accountId).get()).role, null);
     await until(() => !!view?.tokens.some(token => token.id === id && token.lastUsedAt !== null));
     await assert.rejects(() => tokenClient.account(accountId).apiTokens.getGrantableActions(), { status: 403 });
     const renamed = await writer.account(accountId).apiTokens.get(id);

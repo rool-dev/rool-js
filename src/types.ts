@@ -28,7 +28,8 @@ export interface RoolAccount {
   name: string | null;
   /** Whether this is the user's home, which they choose with `makeHome`. */
   home: boolean;
-  role: "admin" | "member";
+  /** The caller's account role; null for an API token. */
+  role: AccountRole | null;
   /** The most the user may spend on the account in any 24 hours; null for no cap. */
   dailyLimitUsd: number | null;
   /** The user's charges on the account in the last 24 hours; 0 on an account with one member. */
@@ -247,7 +248,8 @@ export interface MachineSummary {
   theme: MachineTheme | null;
   /** The machine's own icon, a data URI of a WebP, PNG or JPEG picture; null without one. */
   icon: string | null;
-  role: MachineRole;
+  /** The caller's machine role; null for an API token. */
+  role: MachineRole | null;
   /** The account that pays for the machine. */
   accountId: string;
   /** The account that pays for the user's work on it: the machine's account
@@ -355,7 +357,9 @@ export interface MachineInvite {
   id: string;
   role: MachineInviteRole;
   email: string | null;
-  createdById: string;
+  createdById: string | null;
+  /** Present when an API token created the invite. */
+  createdByTokenId?: string;
   createdAt: string;
   expiresAt: string;
   maxUses: number | null;

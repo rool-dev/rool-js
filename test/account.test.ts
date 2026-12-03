@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RoolClient } from "../src/index.js";
+import { RoolClient, type RoolAccount } from "../src/index.js";
 
 test("getUser returns only the person fields from the legacy response", async () => {
   const user = {
@@ -43,6 +43,25 @@ test("deleteUser and account deletion address different resources", async () => 
   await client.deleteUser();
   await client.account("account/id").delete();
   assert.deepEqual(paths, ["/v2/me", "/v2/accounts/account%2Fid"]);
+});
+
+test("rename returns the updated account when the token can read it", async () => {
+  const account = { id: "a1", name: "Renamed", role: null } satisfies Pick<RoolAccount, "id" | "name" | "role">;
+  const client = new RoolClient({
+    apiToken: "test-token",
+    fetch: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/accounts/a1");
+      assert.equal(init?.method, "PATCH");
+      assert.deepEqual(JSON.parse(String(init?.body)), { name: account.name });
+      return Response.json(account);
+    },
+  });
+  assert.deepEqual(await client.account(account.id).rename(account.name), account);
+});
+
+test("rename accepts a 204 for a write-only token", async () => {
+  const client = new RoolClient({ apiToken: "test-token", fetch: async () => new Response(null, { status: 204 }) });
+  assert.equal(await client.account("a1").rename("Renamed"), undefined);
 });
 
 test("makeHome puts to the account's home route and returns the account", async () => {

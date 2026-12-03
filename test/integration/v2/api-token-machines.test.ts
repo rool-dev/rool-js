@@ -21,7 +21,7 @@ test("local machine operations enforce API token grants and guest identities", {
       createdSibling = true;
     }
     const full = await management.create({ name: "Machine smoke", grants: [{ machineId: created.id, actions: [
-      "machine.read", "machine.files.read", "machine.files.write", "machine.exec", "machine.checkpoints.read",
+      "machine.read", "machine.files.read", "machine.files.write", "machine.exec", "machine.checkpoints.read", "machine.invites",
     ] }] });
     ids.push(full.id);
     const readOnly = await management.create({ name: "Read-only smoke", grants: [{ machineId: created.id, actions: ["machine.read", "machine.files.read"] }] });
@@ -29,7 +29,13 @@ test("local machine operations enforce API token grants and guest identities", {
     const client = new RoolClient({ apiUrl, apiToken: full.token });
     const machine = client.machine(created.id);
     const reader = new RoolClient({ apiUrl, apiToken: readOnly.token }).machine(created.id);
-    assert.equal((await machine.get()).id, created.id);
+    const summary = await machine.get();
+    assert.equal(summary.id, created.id);
+    assert.equal(summary.role, null);
+    const invite = await machine.invites.create({ role: "viewer", maxUses: 1 });
+    assert.equal(invite.createdById, null);
+    assert.equal(invite.createdByTokenId, full.id);
+    await machine.invites.revoke(invite.id);
     assert(Array.isArray(await machine.checkpoints.list()));
     console.log("summary and checkpoints: OK");
 

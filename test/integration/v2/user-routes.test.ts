@@ -62,7 +62,7 @@ function assertUser(user: RoolUser): void {
 function assertAccount(account: RoolAccount): void {
   assert.equal(typeof account.id, "string");
   assert.equal(typeof account.home, "boolean");
-  assert(["admin", "member"].includes(account.role));
+  assert(account.role === "admin" || account.role === "member");
   assert(["standard", "plus", "pro", "team"].includes(account.plan));
   assert.equal(typeof account.balanceUsd, "number");
   assert.equal(typeof account.balanceCredits, "number");
