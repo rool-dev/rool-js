@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RoolClient } from "../../../src/index.js";
 import { NodeAuth } from "../../../src/auth-node.js";
+import { createHomeMachine } from "./harness.js";
 
 const apiUrl = process.env.ROOL_TEST_API_URL ?? "http://localhost:1357";
 if (!["localhost", "127.0.0.1"].includes(new URL(apiUrl).hostname)) throw new Error("Local API only");
@@ -9,7 +10,7 @@ if (!["localhost", "127.0.0.1"].includes(new URL(apiUrl).hostname)) throw new Er
 test("local machine operations enforce API token grants and guest identities", { timeout: 180_000 }, async () => {
   const auth = new NodeAuth({ apiUrl, authUrl: process.env.ROOL_TEST_AUTH_URL, profile: process.env.ROOL_TEST_AUTH_PROFILE ?? "sdk-v2-primary" });
   const human = new RoolClient({ apiUrl, getTokens: auth.getTokens });
-  const created = await human.createMachine({ name: `SDK token smoke ${Date.now()}` });
+  const created = await createHomeMachine(human, { name: `SDK token smoke ${Date.now()}` });
   const management = human.account(created.accountId).apiTokens;
   const ids: string[] = [];
   let siblingId: string | undefined;
@@ -17,7 +18,7 @@ test("local machine operations enforce API token grants and guest identities", {
   try {
     siblingId = (await human.listMachines()).find(machine => machine.id !== created.id)?.id;
     if (!siblingId) {
-      siblingId = (await human.createMachine({ name: `SDK token scope ${Date.now()}` })).id;
+      siblingId = (await human.account(created.accountId).machines.create({ name: `SDK token scope ${Date.now()}` })).id;
       createdSibling = true;
     }
     const full = await management.create({ name: "Machine smoke", grants: [{ machineId: created.id, actions: [

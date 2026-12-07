@@ -8,6 +8,7 @@ import type {
 } from "../../../src/index.js";
 import {
   createCheckedFetch,
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
@@ -53,7 +54,7 @@ async function runGuest(machineId: string, command: string): Promise<void> {
 
 async function main(): Promise<void> {
   const created = machineCleanup.track(
-    await client.createMachine({
+    await createHomeMachine(client, {
       name: `SDK reactive synchronization ${Date.now()}`,
     }),
   );

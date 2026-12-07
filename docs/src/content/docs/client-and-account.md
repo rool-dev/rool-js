@@ -46,11 +46,11 @@ The signed-in person is a **user**. What pays, and on which plan, is an **accoun
 
 `getSession()` is for the initial load: the user, their accounts (home first), profile, app data, machine list and server compatibility in one response. The narrower methods refresh one part later:
 
-- `getUser()` returns the user's id, email, photo and total credit use.
-- `getAccounts()` returns the accounts the user is a member of, each with its plan, balances, subscription and the user's role. `getAccount(accountId)` returns one, or fails with `account_not_found`.
-- `getProfile()` and `replaceProfile()` read and replace the editable name and marketing preference.
-- `getUserAppData()` returns per-account JSON values for app state. `setUserAppData()` and `deleteUserAppData()` change one top-level key.
-- `deleteUser()` starts deletion of the user, together with the accounts no one else is a member of.
+- `user.get()` returns the user's id, email, photo and total credit use.
+- `listAccounts()` returns the accounts the user is a member of, each with its plan, balances, subscription and the user's role. `account(accountId).get()` returns one, or fails with `account_not_found`.
+- `user.profile.get()` and `user.profile.replace()` read and replace the editable name and marketing preference.
+- `user.appData.get()` returns per-user JSON values for app state. `user.appData.set()` and `user.appData.delete()` change one top-level key.
+- `user.delete()` starts deletion of the user, together with the accounts no one else is a member of.
 
 These return snapshots. Use [live updates](/live-updates/) to learn when one is stale, then fetch again.
 
@@ -64,7 +64,7 @@ The client also has top-level helpers for greetings, Speechmatics tokens, invite
 
 ### Email access
 
-Users can prompt machines by email from their account's address. `client.emailAccess` manages extra addresses for this. Each must be confirmed through an emailed link before use, and none of them changes the sign-in email.
+Users can prompt machines by email from their account's address. `client.user.emailAccess` manages extra addresses for this. Each must be confirmed through an emailed link before use, and none of them changes the sign-in email.
 
 - `list()` returns the extra addresses, pending ones included. They are not part of `getSession()`.
 - `requestConfirmation(email)` sends a confirmation link and returns the `EmailAccessAddress`. For a pending address it replaces the previous link; for a confirmed one it returns the address without sending.
@@ -77,10 +77,10 @@ An address has `id`, `email`, `createdAt`, `confirmedAt` and `expiresAt`, with d
 
 ### Providers
 
-`account(id).getProviders()` returns the third parties that receive content from the account's machines, with server-written disclosure copy: `always` lists the processors of record, `optional` the ones the account can turn off, each with `enabled`.
+`account(id).providers.get()` returns the third parties that receive content from the account's machines, with server-written disclosure copy: `always` lists the processors of record, `optional` the ones the account can turn off, each with `enabled`.
 
 - The policy belongs to the machine's account. It applies to everyone working on that machine, whoever pays, so a guest on another account's machine gets that account's policy.
-- Members read it. Admins change it with `account(id).setProviderEnabled(id, enabled)`, which fails with `provider_not_found` for an id that is not switchable.
+- Members read it. Admins change it with `account(id).providers.setEnabled(id, enabled)`, which fails with `provider_not_found` for an id that is not switchable. `account(id).providers.watch()` keeps the policy current.
 - The server enforces it inside conversations: a tool call that needs a disabled provider fails with a message naming it, and a generation only that provider could serve settles as an error turn.
 
 ### Models
@@ -114,7 +114,7 @@ An account can be shared across members. It pays for what its members do on its 
 
 `createAccount(name)` creates one with the user as its only admin. It has no plan (`plan` is `team`), except that it is on Standard while it is someone's home. `getPricing().market.teams` says whether the user may create another account where they are; `createAccount()` fails with `team_not_available` otherwise, so hide account creation when it is false.
 
-`client.account(accountId)` is a handle on an account the user is a member of. `rename(name)` renames it, and `listMachines()` returns every machine it pays for, including those the admin is not a member of. Both are for admins.
+`client.account(accountId)` is a handle on an account the user is a member of. `get()` and `watch()` read and observe it, `rename(name)` renames it, and `machines.list()` returns every machine it pays for, including those the admin is not a member of. `rename()` and `machines` are for admins.
 
 Members only see the account's machines they are on. Every roster change sends `account_changed` to the members.
 
@@ -129,7 +129,7 @@ Each member's `spentUsd` on the roster is their charges in the last 24 hours, ke
 
 ### Invites
 
-`invites.create({ role, email, machines })` mints an invite link, emailed when `email` is set. Any account takes invites. `getAccountInvitePreview(token)` and `redeemAccountInvite(token)` show and accept one.
+`invites.create({ role, email, machines })` mints an invite link, emailed when `email` is set. Any account takes invites. `client.invites.account.preview(token)` and `client.invites.account.redeem(token)` show and accept one.
 
 `machines` names machines of the account, each with a machine role. The taker lands on them when they accept and has no access before. This puts a new member on their machines with one email and no machine invites; a link without an email can carry machines too, as an onboarding link. On an open invite, `invites.setMachine(inviteId, machineId, role)` and `invites.removeMachine(inviteId, machineId)` change the list. They fail with `account_invite_not_found` once the invite is used, revoked or expired, and with `machine_not_on_account` for a machine the account does not pay for.
 
@@ -163,8 +163,8 @@ On a machine summary, `machineType` is the hardware it boots with and `rented` s
 
 Setting the type is for the account's admins, as is copying a machine onto an account:
 
-- `createMachine({ name, accountId, type })` creates a rented machine.
-- `machine.setType(type)` changes the type from the next boot. It returns the updated summary, or `undefined` when the admin is not a member of the machine; `client.account(accountId).listMachines()` then shows the change.
+- `account(accountId).machines.create({ name, type })` creates a rented machine.
+- `machine.setType(type)` changes the type from the next boot. It returns the updated summary, or `undefined` when the admin is not a member of the machine; `client.account(accountId).machines.list()` then shows the change.
 - `setType(null)` makes a rented machine free again while the plan has a free machine left.
 
 These fail with:

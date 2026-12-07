@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import type { MachineFilePath, MachineStorage } from "../../../src/index.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
@@ -23,7 +23,7 @@ function assertConsistent(storage: MachineStorage): void {
 
 async function main(): Promise<void> {
   const created = machineCleanup.track(
-    await client.createMachine({
+    await createHomeMachine(client, {
       name: `SDK machine storage ${Date.now()}`,
     }),
   );

@@ -7,38 +7,27 @@ import type {
 } from "./files.js";
 import { AclClient, type RoolAclApi } from "./acl.js";
 import { RoolAccountApi } from "./account.js";
+import { RoolInvitesClient, type RoolInvitesApi } from "./invites.js";
 import {
   HubMachineImagesClient,
   RoolMachineImageApi,
   type RoolHubApi,
 } from "./machine-images.js";
-import { EmailAccessClient, type EmailAccessApi } from "./email-access.js";
 import { RoolMachine } from "./machine.js";
 import { throwProblemResponse } from "./problem.js";
 import type { RoolTransport } from "./transport.js";
+import { RoolUserClient, type RoolUserApi } from "./user.js";
+import { RoolVouchersClient, type RoolVouchersApi } from "./vouchers.js";
 import type {
-  AccountInvitePreview,
-  AccountInviteRedemption,
   Greeting,
-  InviteRedemption,
-  MachineCreation,
-  MachineInvitePreview,
   MachineSummary,
+  Pricing,
   RoolAccount,
   RoolClientConfig,
   RoolRequestTokens,
   RoolSession,
-  RoolUser,
   SpeechmaticsToken,
   SpeechmaticsTokenOptions,
-  Pricing,
-  UserAppData,
-  UserProfile,
-  Voucher,
-  VoucherClaimResult,
-  VoucherList,
-  VoucherPreview,
-  VoucherUpdate,
 } from "./types.js";
 
 const DEFAULT_API_URL = "https://api.rool.dev";
@@ -65,7 +54,9 @@ export class RoolClient {
   private readonly accounts = new Map<string, RoolAccountApi>();
   readonly events: RoolEvents;
   readonly acl: RoolAclApi;
-  readonly emailAccess: EmailAccessApi;
+  readonly user: RoolUserApi;
+  readonly invites: RoolInvitesApi;
+  readonly vouchers: RoolVouchersApi;
   /** The Rool Hub: what accounts have published for others to copy. */
   readonly hub: RoolHubApi;
 
@@ -114,33 +105,23 @@ export class RoolClient {
       load: signal => this.requestJson("/v2/acl", { signal }),
       subscribeEvents: listener => this.events.subscribe(listener),
     });
-    this.emailAccess = new EmailAccessClient({
-      request: (path, init) => this.request(path, init),
-      requestJson: <T>(path: string, init?: RequestInit) => this.requestJson<T>(path, init),
+    this.user = new RoolUserClient({
+      ...this.transport(),
       subscribeEvents: (listener) => this.events.subscribe(listener),
     });
+    this.invites = new RoolInvitesClient(this.transport());
+    this.vouchers = new RoolVouchersClient(this.transport());
   }
 
   getSession(): Promise<RoolSession> {
     return this.requestJson("/v2/session");
   }
 
-  async getUser(): Promise<RoolUser> {
-    const { id, email, photoUrl, totalCreditsUsed, createdAt, lastActivity } =
-      await this.requestJson<RoolUser>("/v2/me");
-    return { id, email, photoUrl, totalCreditsUsed, createdAt, lastActivity };
-  }
-
-  async getAccounts(): Promise<RoolAccount[]> {
+  async listAccounts(): Promise<RoolAccount[]> {
     const { accounts } = await this.requestJson<{ accounts: RoolAccount[] }>(
       "/v2/accounts",
     );
     return accounts;
-  }
-
-  /** One account the user is a member of; `account_not_found` otherwise. */
-  getAccount(accountId: string): Promise<RoolAccount> {
-    return this.requestJson(`/v2/accounts/${encodeURIComponent(accountId)}`);
   }
 
   /** Create a new account with no plan, with the user as its admin. */
@@ -160,6 +141,7 @@ export class RoolClient {
     account = new RoolAccountApi(accountId, {
       ...this.transport(),
       subscribeEvents: (listener) => this.events.subscribe(listener),
+      deleted: () => this.accounts.delete(accountId),
     });
     this.accounts.set(accountId, account);
     return account;
@@ -176,41 +158,6 @@ export class RoolClient {
       requestJson: <T>(path: string, init?: RequestInit) =>
         this.requestJson<T>(path, init),
     };
-  }
-
-  /** Starts deletion of the signed-in user and the accounts only they belong to. */
-  async deleteUser(): Promise<void> {
-    await this.request("/v2/me", { method: "DELETE" });
-  }
-
-  getProfile(): Promise<UserProfile> {
-    return this.requestJson("/v2/me/profile");
-  }
-
-  replaceProfile(profile: UserProfile): Promise<UserProfile> {
-    return this.requestJson("/v2/me/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(profile),
-    });
-  }
-
-  getUserAppData(): Promise<UserAppData> {
-    return this.requestJson("/v2/me/app-data");
-  }
-
-  async setUserAppData(key: string, value: unknown): Promise<void> {
-    await this.request(`/v2/me/app-data/${encodeURIComponent(key)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value }),
-    });
-  }
-
-  async deleteUserAppData(key: string): Promise<void> {
-    await this.request(`/v2/me/app-data/${encodeURIComponent(key)}`, {
-      method: "DELETE",
-    });
   }
 
   /** What Rool sells, for the caller's market: plans, rented machine types,
@@ -244,14 +191,6 @@ export class RoolClient {
     return this.requestJson("/v2/machines");
   }
 
-  createMachine(settings: MachineCreation): Promise<MachineSummary> {
-    return this.requestJson("/v2/machines", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
-    });
-  }
-
   machine(machineId: string): RoolMachine {
     let machine = this.machines.get(machineId);
     if (machine) return machine;
@@ -268,67 +207,6 @@ export class RoolClient {
     });
     this.machines.set(machineId, machine);
     return machine;
-  }
-
-  getInvitePreview(token: string): Promise<MachineInvitePreview> {
-    return this.requestJson(`/v2/invites/${encodeURIComponent(token)}`);
-  }
-
-  redeemInvite(token: string): Promise<InviteRedemption> {
-    return this.requestJson(
-      `/v2/invites/${encodeURIComponent(token)}/redemption`,
-      { method: "POST" },
-    );
-  }
-
-  getAccountInvitePreview(token: string): Promise<AccountInvitePreview> {
-    return this.requestJson(`/v2/account-invites/${encodeURIComponent(token)}`);
-  }
-
-  redeemAccountInvite(token: string): Promise<AccountInviteRedemption> {
-    return this.requestJson(
-      `/v2/account-invites/${encodeURIComponent(token)}/redemption`,
-      { method: "POST" },
-    );
-  }
-
-  /** Look up a voucher by its code without claiming it. */
-  previewVoucher(code: string): Promise<VoucherPreview> {
-    return this.requestJson(`/v2/vouchers/${encodeURIComponent(code)}`);
-  }
-
-  /** Claim a voucher for the current account. */
-  claimVoucher(code: string): Promise<VoucherClaimResult> {
-    return this.requestJson(`/v2/vouchers/${encodeURIComponent(code)}/claim`, {
-      method: "POST",
-    });
-  }
-
-  /** List the current user's claimed and unclaimed vouchers. */
-  listVouchers(): Promise<VoucherList> {
-    return this.requestJson("/v2/me/vouchers");
-  }
-
-  /** Set or clear a voucher's note, or change its archived state. */
-  updateVoucher(voucherId: string, changes: VoucherUpdate): Promise<Voucher> {
-    return this.requestJson(
-      `/v2/me/vouchers/${encodeURIComponent(voucherId)}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(changes),
-      },
-    );
-  }
-
-  /** Mint a new code for an unclaimed voucher. */
-  rotateVoucherCode(voucherId: string): Promise<Voucher> {
-    return this.requestJson(
-      `/v2/me/vouchers/${encodeURIComponent(voucherId)}/code`,
-      {
-        method: "POST",
-      },
-    );
   }
 
   private async requestJson<T>(path: string, init?: RequestInit): Promise<T> {

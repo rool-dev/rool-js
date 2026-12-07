@@ -43,7 +43,8 @@ This example creates a machine, gives a conversation instructions, uploads a rec
 ```typescript
 import { readFile } from "node:fs/promises";
 
-const created = await client.createMachine({ name: "Receipts" });
+const [account] = await client.listAccounts();
+const created = await client.account(account.id).machines.create({ name: "Receipts" });
 const machine = client.machine(created.id);
 
 const agent = await machine.agent("rool");

@@ -13,6 +13,7 @@ import {
 } from "../../../src/index.js";
 import {
   createCheckedFetch,
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
@@ -98,9 +99,9 @@ async function promptAndFollow(
 }
 
 async function main(): Promise<void> {
-  const account = await client.getUser();
+  const account = await client.user.get();
   const created = machineCleanup.track(
-    await client.createMachine({ name: `SDK conversation routes ${Date.now()}` }),
+    await createHomeMachine(client, { name: `SDK conversation routes ${Date.now()}` }),
   );
   const machine = client.machine(created.id);
 

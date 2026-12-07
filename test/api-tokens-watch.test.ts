@@ -19,6 +19,7 @@ test("token watches share loads, scope events, clear stale permissions and unsub
       return { tokens } as T;
     },
     subscribeEvents: next => { subscriptions++; listener = next; return () => { listener = undefined; }; },
+    deleted: () => {},
   }).apiTokens;
   const views: ApiTokensView[] = [];
   const stop = api.watch(view => views.push(view));
@@ -65,6 +66,7 @@ test("grant discovery uses account scope and URL-encoded machine scope", async (
     request: async () => new Response(),
     requestJson: async <T>(path: string) => { paths.push(path); return { actions } as T; },
     subscribeEvents: () => () => {},
+    deleted: () => {},
   });
   assert.deepEqual(await account.apiTokens.getGrantableActions(), actions);
   assert.deepEqual(await account.apiTokens.getGrantableActions({ machineId: "machine/one" }), actions);

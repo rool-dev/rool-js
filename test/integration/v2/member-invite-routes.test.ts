@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import type { MachineInvite, MachineMember } from "../../../src/index.js";
 import { assertIsoDate, expectProblem } from "./assertions.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const primaryClient = createTestClient("primary");
 const memberClient = createTestClient("member");
@@ -46,17 +46,17 @@ function assertListedInvite(invite: MachineInvite): void {
 }
 
 async function main(): Promise<void> {
-  const primary = await primaryClient.getUser();
-  const member = await memberClient.getUser();
-  const primaryProfile = await primaryClient.getProfile();
-  const memberProfile = await memberClient.getProfile();
+  const primary = await primaryClient.user.get();
+  const member = await memberClient.user.get();
+  const primaryProfile = await primaryClient.user.profile.get();
+  const memberProfile = await memberClient.user.profile.get();
   assert.notEqual(
     primary.id,
     member.id,
     "member token must belong to another user",
   );
   const machine = machineCleanup.track(
-    await primaryClient.createMachine({
+    await createHomeMachine(primaryClient, {
       name: `SDK member routes ${Date.now()}`,
     }),
   );
@@ -95,18 +95,18 @@ async function main(): Promise<void> {
   const emailToken = new URL(emailInvite.url).pathname.split("/").at(-1);
   assert(token, "created invite URL should contain its token");
   assert(emailToken, "email invite URL should contain its token");
-  const preview = await publicClient.getInvitePreview(token);
+  const preview = await publicClient.invites.machine.preview(token);
   assert.equal(preview.machineId, machine.id);
   assert.equal(preview.machineName, machine.name);
   assert.equal(preview.role, "editor");
   assert.equal(preview.email, null);
-  const emailPreview = await publicClient.getInvitePreview(emailToken);
+  const emailPreview = await publicClient.invites.machine.preview(emailToken);
   assert.equal(emailPreview.machineId, machine.id);
   assert.equal(emailPreview.email, member.email);
   await primaryMachine.invites.revoke(emailInvite.id);
 
   console.log("Redeeming the invite and replacing the member role...");
-  assert.deepEqual(await memberClient.redeemInvite(token), {
+  assert.deepEqual(await memberClient.invites.machine.redeem(token), {
     machineId: machine.id,
     role: "editor",
     status: "joined",
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
     [member.id],
   );
   assert.equal((await primaryMachine.invites.list()).length, 1);
-  const accountMachine = (await primaryClient.account(machine.accountId).listMachines())
+  const accountMachine = (await primaryClient.account(machine.accountId).machines.list())
     .find((item) => item.id === machine.id);
   assert.equal(accountMachine?.role, null);
   assert.deepEqual(
@@ -176,7 +176,7 @@ async function main(): Promise<void> {
   await primaryMachine.invites.revoke(invite.id);
   assert.deepEqual(await primaryMachine.invites.list(), []);
   await expectProblem(
-    () => publicClient.getInvitePreview(token),
+    () => publicClient.invites.machine.preview(token),
     410,
     "invite_revoked",
   );

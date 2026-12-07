@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 const client = createTestClient();
 const cleanup = new MachineCleanup(client);
 async function main() {
   const created = cleanup.track(
-    await client.createMachine({ name: `SDK search ${Date.now()}` }),
+    await createHomeMachine(client, { name: `SDK search ${Date.now()}` }),
   );
   const machine = client.machine(created.id);
   const path = "/rool-drive/budget-note.txt";

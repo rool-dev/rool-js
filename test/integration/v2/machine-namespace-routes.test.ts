@@ -6,14 +6,14 @@
 import assert from "node:assert/strict";
 import type { MachineFilePath } from "../../../src/index.js";
 import { expectFileError } from "./assertions.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
   const machine = machineCleanup.track(
-    await client.createMachine({
+    await createHomeMachine(client, {
       name: `SDK filesystem namespace ${Date.now()}`,
     }),
   );

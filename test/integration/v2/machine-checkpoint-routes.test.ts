@@ -14,6 +14,7 @@ import type {
 } from "../../../src/index.js";
 import { expectProblem } from "./assertions.js";
 import {
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
@@ -46,7 +47,7 @@ async function readText(
 
 async function main(): Promise<void> {
   const created = machineCleanup.track(
-    await client.createMachine({
+    await createHomeMachine(client, {
       name: `SDK checkpoint restore ${Date.now()}`,
     }),
   );

@@ -19,6 +19,27 @@ export { NativeAuth } from "./auth-native.js";
 export type { NativeAuthConfig } from "./auth-native.js";
 export { RoolProblem } from "./problem.js";
 export { RoolAccountApi } from "./account.js";
+export type {
+  AccountInvitesApi,
+  AccountListener,
+  AccountMachinesApi,
+  AccountMembersApi,
+  AccountProvidersApi,
+  AccountProvidersListener,
+  AccountProvidersView,
+  AccountView,
+} from "./account.js";
+export type {
+  RoolUserApi,
+  UserAppDataApi,
+  UserProfileApi,
+} from "./user.js";
+export type {
+  AccountInviteRedemptionApi,
+  MachineInviteRedemptionApi,
+  RoolInvitesApi,
+} from "./invites.js";
+export type { RoolVouchersApi } from "./vouchers.js";
 export { RoolMachineImageApi } from "./machine-images.js";
 export type { MachineImageArchive } from "./machine-image-files.js";
 export type {
@@ -37,7 +58,6 @@ export type {
   AccountMcpProvidersListener,
   AccountMcpProvidersView,
 } from "./mcp-providers.js";
-export type { AccountInvitesApi, AccountMembersApi } from "./account.js";
 export { RoolFileError } from "./files.js";
 export type {
   ConversationRequestOptions,
@@ -129,6 +149,7 @@ export type {
   AccountInvitePreview,
   AccountInviteRedemption,
   AccountMachine,
+  AccountMachineCreation,
   AccountMcpProvider,
   AccountMcpProviderAuthentication,
   AccountMcpProviderAuthenticationSummary,
@@ -147,7 +168,6 @@ export type {
   UpdateAccountMcpProvider,
   Voucher,
   VoucherClaimResult,
-  VoucherList,
   VoucherPayload,
   VoucherPreview,
   VoucherUpdate,

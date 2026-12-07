@@ -49,7 +49,7 @@ const state = await machine.machineImage.get();
 console.log(state.machineImage?.name, state.machineImage?.revision, state.changing, state.error);
 ```
 
-Every machine in `client.listMachines()` and `account.listMachines()` carries `machineImage`, with the id, name and revision it runs, so an overview needs no call per machine. It is null on the stock system.
+Every machine in `client.listMachines()` and `account.machines.list()` carries `machineImage`, with the id, name and revision it runs, so an overview needs no call per machine. It is null on the stock system.
 
 `use()` resolves once the change is asked for; the machine restarts when the revision is built. `watch()` reports the state now and each time it changes:
 
@@ -64,7 +64,7 @@ const stop = machine.machineImage.watch(({ state }) => {
 stop();
 ```
 
-A new machine can start on a machine image with `createMachine({ name, machineImageId })`.
+A new machine can start on a machine image with `account.machines.create({ name, machineImageId })`.
 
 ### Making and changing one
 

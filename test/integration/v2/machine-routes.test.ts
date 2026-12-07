@@ -11,6 +11,7 @@ import type {
 import { assertMachineSummary, expectProblem } from "./assertions.js";
 import {
   API_URL,
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
@@ -24,7 +25,7 @@ async function main(): Promise<void> {
 
   console.log("Creating and listing a machine...");
   const name = `SDK machine routes ${Date.now()}`;
-  const created = machineCleanup.track(await client.createMachine({ name }));
+  const created = machineCleanup.track(await createHomeMachine(client, { name }));
   assertMachineSummary(created);
   assert.equal(created.name, name);
   assert.equal(created.role, "editor");
@@ -73,7 +74,7 @@ async function main(): Promise<void> {
   assert.equal(await machine.settings.setInstructions(""), "");
 
   console.log("Setting the machine hostname...");
-  const home = (await client.getAccounts()).find((account) => account.home);
+  const home = (await client.listAccounts()).find((account) => account.home);
   const plan = (await client.getPricing()).plans.find(
     (plan) => plan.id === home?.plan,
   );

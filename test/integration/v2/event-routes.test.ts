@@ -8,7 +8,7 @@ import type {
   UserAppData,
   UserProfile,
 } from "../../../src/index.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const USER_APP_DATA_KEY = "__sdk_event_smoke__";
 const primaryClient = createTestClient("primary");
@@ -95,13 +95,13 @@ async function main(): Promise<void> {
   const initial = await primaryEvents.next();
   assert.equal(initial.type, "resync");
 
-  originalUserAppData = await primaryClient.getUserAppData();
-  await primaryClient.setUserAppData(USER_APP_DATA_KEY, Date.now());
+  originalUserAppData = await primaryClient.user.appData.get();
+  await primaryClient.user.appData.set(USER_APP_DATA_KEY, Date.now());
   const appDataEvent = await nextNonAccountEvent(primaryEvents);
   assert.equal(appDataEvent.type, "user_app_data_changed");
 
-  originalProfile = await primaryClient.getProfile();
-  await primaryClient.replaceProfile({
+  originalProfile = await primaryClient.user.profile.get();
+  await primaryClient.user.profile.replace({
     ...originalProfile,
     name: `SDK event smoke ${Date.now()}`,
   });
@@ -109,7 +109,7 @@ async function main(): Promise<void> {
   assert.equal(profileEvent.type, "profile_changed");
 
   const machine = machineCleanup.track(
-    await primaryClient.createMachine({ name: `SDK events ${Date.now()}` }),
+    await createHomeMachine(primaryClient, { name: `SDK events ${Date.now()}` }),
   );
   assertMachineEvent(
     await nextNonAccountEvent(primaryEvents),
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   });
   const token = new URL(invite.url).pathname.split("/").at(-1);
   assert(token);
-  await memberClient.redeemInvite(token);
+  await memberClient.invites.machine.redeem(token);
 
   for (const events of [primaryEvents, memberEvents]) {
     const membershipEvents = [
@@ -146,7 +146,7 @@ async function main(): Promise<void> {
     assertMachineEvent(membershipEvents[1], "machines_changed", machine.id);
   }
 
-  const member = await memberClient.getUser();
+  const member = await memberClient.user.get();
   await memberMachine.members.remove(member.id);
   const primaryMembershipEvents = [
     await nextNonAccountEvent(primaryEvents),
@@ -185,15 +185,15 @@ async function cleanup(): Promise<void> {
   await machineCleanup.cleanup();
   if (originalUserAppData) {
     if (Object.hasOwn(originalUserAppData, USER_APP_DATA_KEY)) {
-      await primaryClient.setUserAppData(
+      await primaryClient.user.appData.set(
         USER_APP_DATA_KEY,
         originalUserAppData[USER_APP_DATA_KEY],
       );
     } else {
-      await primaryClient.deleteUserAppData(USER_APP_DATA_KEY);
+      await primaryClient.user.appData.delete(USER_APP_DATA_KEY);
     }
   }
-  if (originalProfile) await primaryClient.replaceProfile(originalProfile);
+  if (originalProfile) await primaryClient.user.profile.replace(originalProfile);
 }
 
 runSmokeTest(main, cleanup);

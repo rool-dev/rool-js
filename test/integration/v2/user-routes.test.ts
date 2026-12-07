@@ -84,7 +84,7 @@ async function main(): Promise<void> {
 
   console.log("Checking authentication...");
   await expectProblem(
-    () => unauthenticatedClient.getUser(),
+    () => unauthenticatedClient.user.get(),
     401,
     "authentication_required",
   );
@@ -92,37 +92,37 @@ async function main(): Promise<void> {
   console.log(
     "Reading the user, accounts, profile, user app data, and session...",
   );
-  const user = await client.getUser();
+  const user = await client.user.get();
   assertUser(user);
-  const accounts = await client.getAccounts();
+  const accounts = await client.listAccounts();
   accounts.forEach(assertAccount);
   const home = accounts.find((account) => account.home);
   assert(home, "The user has a home account");
-  assert.deepEqual(await client.getAccount(home.id), home);
+  assert.deepEqual(await client.account(home.id).get(), home);
   await expectProblem(
-    () => client.getAccount("no-such-account"),
+    () => client.account("no-such-account").get(),
     404,
     "account_not_found",
   );
 
   console.log("Reading email access and checking validation...");
   await expectProblem(
-    () => unauthenticatedClient.emailAccess.list(),
+    () => unauthenticatedClient.user.emailAccess.list(),
     401,
     "authentication_required",
   );
-  assert(Array.isArray(await client.emailAccess.list()));
+  assert(Array.isArray(await client.user.emailAccess.list()));
   await expectProblem(
-    () => client.emailAccess.requestConfirmation("not-an-email"),
+    () => client.user.emailAccess.requestConfirmation("not-an-email"),
     400,
     "invalid_email_access_address",
   );
 
-  const profile = await client.getProfile();
+  const profile = await client.user.profile.get();
   assert.deepEqual(Object.keys(profile).sort(), ["marketingOptIn", "name"]);
   originalProfile = profile;
 
-  const userAppData = await client.getUserAppData();
+  const userAppData = await client.user.appData.get();
   assert(
     userAppData !== null &&
       typeof userAppData === "object" &&
@@ -148,14 +148,14 @@ async function main(): Promise<void> {
     name: `SDK user routes smoke ${Date.now()}`,
   };
   assert.deepEqual(
-    await client.replaceProfile(replacementProfile),
+    await client.user.profile.replace(replacementProfile),
     replacementProfile,
   );
-  assert.deepEqual(await client.getProfile(), replacementProfile);
+  assert.deepEqual(await client.user.profile.get(), replacementProfile);
 
   await expectProblem(
     () =>
-      client.replaceProfile({
+      client.user.profile.replace({
         name: replacementProfile.name,
       } as UserProfile),
     400,
@@ -169,17 +169,17 @@ async function main(): Promise<void> {
   ];
   await Promise.all(
     USER_APP_DATA_KEYS.map((key, index) =>
-      client.setUserAppData(key, values[index]),
+      client.user.appData.set(key, values[index]),
     ),
   );
-  const updatedUserAppData = await client.getUserAppData();
+  const updatedUserAppData = await client.user.appData.get();
   USER_APP_DATA_KEYS.forEach((key, index) => {
     assert.deepEqual(updatedUserAppData[key], values[index]);
   });
 
   await expectProblem(
     () =>
-      client.setUserAppData(
+      client.user.appData.set(
         USER_APP_DATA_KEYS[0],
         "x".repeat(10 * 1024 * 1024),
       ),
@@ -211,9 +211,9 @@ async function main(): Promise<void> {
   );
 
   console.log("Scheduling and cancelling user deletion...");
-  await client.deleteUser();
+  await client.user.delete();
   deletionRequested = true;
-  const restoredUser = await client.getUser();
+  const restoredUser = await client.user.get();
   deletionRequested = false;
   assertUser(restoredUser);
   assert.equal(restoredUser.id, user.id);
@@ -226,16 +226,16 @@ async function cleanup(): Promise<void> {
   console.log("\nRestoring the local test user...");
 
   if (deletionRequested) {
-    await client.getUser();
+    await client.user.get();
     deletionRequested = false;
   }
-  if (originalProfile) await client.replaceProfile(originalProfile);
+  if (originalProfile) await client.user.profile.replace(originalProfile);
   if (originalUserAppData) {
     for (const key of USER_APP_DATA_KEYS) {
       if (Object.hasOwn(originalUserAppData, key)) {
-        await client.setUserAppData(key, originalUserAppData[key]);
+        await client.user.appData.set(key, originalUserAppData[key]);
       } else {
-        await client.deleteUserAppData(key);
+        await client.user.appData.delete(key);
       }
     }
   }

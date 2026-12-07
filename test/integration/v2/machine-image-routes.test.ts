@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   }
 
   console.log("An account lists its machine images...");
-  const home = (await client.getAccounts()).find((account) => account.home);
+  const home = (await client.listAccounts()).find((account) => account.home);
   assert(home);
   const publisher = await client.account(home.id).machineImages.getPublisher();
   if (publisher) {
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
 
   console.log("A new machine runs the stock system...");
   const created = machineCleanup.track(
-    await client.createMachine({ name: `SDK machine image ${Date.now()}` }),
+    await client.account(home.id).machines.create({ name: `SDK machine image ${Date.now()}` }),
   );
   assert.equal(created.machineImage, null);
   const state = await client.machine(created.id).machineImage.get();

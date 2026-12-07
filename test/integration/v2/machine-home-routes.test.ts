@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RoolClient, type MachineFilePath } from "../../../src/index.js";
 import { NodeAuth } from "../../../src/auth-node.js";
-import { waitForFileTree, observeDirectory } from "./harness.js";
+import { createHomeMachine, waitForFileTree, observeDirectory } from "./harness.js";
 
 const apiUrl = process.env.ROOL_TEST_API_URL ?? "http://localhost:1357";
 if (!["localhost", "127.0.0.1"].includes(new URL(apiUrl).hostname)) throw new Error("Local API only");
@@ -12,8 +12,8 @@ test("API DAV homes preserve identity permissions, hidden contents and live sync
   const human = new RoolClient({ apiUrl, getTokens: auth.getTokens });
   const peerAuth = new NodeAuth({ apiUrl, authUrl: process.env.ROOL_TEST_AUTH_URL, profile: process.env.ROOL_TEST_MEMBER_AUTH_PROFILE ?? "sdk-v2-member" });
   const peerClient = new RoolClient({ apiUrl, getTokens: peerAuth.getTokens });
-  assert.notEqual((await human.getUser()).id, (await peerClient.getUser()).id, "home isolation needs two different users");
-  const created = await human.createMachine({ name: `SDK home smoke ${Date.now()}` });
+  assert.notEqual((await human.user.get()).id, (await peerClient.user.get()).id, "home isolation needs two different users");
+  const created = await createHomeMachine(human, { name: `SDK home smoke ${Date.now()}` });
   const machine = human.machine(created.id);
   const peer = peerClient.machine(created.id);
   const stops: (() => void)[] = [];
@@ -21,7 +21,7 @@ test("API DAV homes preserve identity permissions, hidden contents and live sync
     const invite = await machine.invites.create({ role: "editor", expiresInDays: 1, maxUses: 1 });
     const inviteToken = new URL(invite.url).pathname.split("/").at(-1);
     assert(inviteToken, "created invite URL should contain its token");
-    await peerClient.redeemInvite(inviteToken);
+    await peerClient.invites.machine.redeem(inviteToken);
     const homes = await machine.files.list("/home");
     const peerHomes = await peer.files.list("/home");
     assert.equal(homes.length, 1);

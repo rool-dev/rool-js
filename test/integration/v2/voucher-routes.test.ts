@@ -40,38 +40,38 @@ async function main(): Promise<void> {
 
   console.log("Checking authentication...");
   await expectProblem(
-    () => publicClient.listVouchers(),
+    () => publicClient.vouchers.list(),
     401,
     "authentication_required",
   );
   await expectProblem(
-    () => publicClient.claimVoucher(UNKNOWN_CODE),
+    () => publicClient.vouchers.claim(UNKNOWN_CODE),
     401,
     "authentication_required",
   );
 
   console.log("Listing vouchers...");
-  const { vouchers } = await client.listVouchers();
+  const vouchers = await client.vouchers.list();
   vouchers.forEach(assertVoucher);
 
   console.log("Checking unknown codes and vouchers...");
   await expectProblem(
-    () => publicClient.previewVoucher(UNKNOWN_CODE),
+    () => publicClient.vouchers.preview(UNKNOWN_CODE),
     404,
     "voucher_invalid",
   );
   await expectProblem(
-    () => client.claimVoucher(UNKNOWN_CODE),
+    () => client.vouchers.claim(UNKNOWN_CODE),
     404,
     "voucher_invalid",
   );
   await expectProblem(
-    () => client.updateVoucher(UNKNOWN_VOUCHER_ID, { archived: true }),
+    () => client.vouchers.update(UNKNOWN_VOUCHER_ID, { archived: true }),
     404,
     "voucher_invalid",
   );
   await expectProblem(
-    () => client.rotateVoucherCode(UNKNOWN_VOUCHER_ID),
+    () => client.vouchers.rotateCode(UNKNOWN_VOUCHER_ID),
     404,
     "voucher_invalid",
   );

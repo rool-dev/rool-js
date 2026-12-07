@@ -5,15 +5,16 @@ title: Machines and sharing
 A machine handle groups everything that belongs to one VM: settings, files, conversations, structured data, checkpoints, and sharing.
 
 ```typescript
-const created = await client.createMachine({ name: "Research" });
+const [account] = await client.listAccounts();
+const created = await client.account(account.id).machines.create({ name: "Research" });
 const machine = client.machine(created.id);
 ```
 
-`createMachine()` puts the machine on the user's home account unless `accountId` names another account they are an admin of; a member who is not an admin gets `account_admin_required`. `client.machine()` only creates or reuses a local handle; it does not check the server. Call `machine.get()` when you need the latest summary. Use `listMachines()` to refresh the machines visible to the user.
+`account(accountId).machines.create()` creates a machine billed to that account; a member who is not an admin gets `account_admin_required`. `client.machine()` only creates or reuses a local handle; it does not check the server. Call `machine.get()` when you need the latest summary. Use `listMachines()` to refresh the machines visible to the user.
 
 ## Lifecycle
 
-Machine settings currently contain the name and are replaced as a whole. Renaming a machine and changing its hostname require an admin of its paying account. A machine also has a globally unique hostname used for a variety of public facing features. Set it with `machine.setHostname("research-notes")`. Hostnames contain 1 to 30 lowercase letters, numbers, or hyphens, cannot start or end with a hyphen, and cannot use a reserved name. `setHostname()` returns the updated summary, or `undefined` when the account admin is not a machine member. Use `client.account(accountId).listMachines()` to see the change in that case.
+Machine settings currently contain the name and are replaced as a whole. Renaming a machine and changing its hostname require an admin of its paying account. A machine also has a globally unique hostname used for a variety of public facing features. Set it with `machine.setHostname("research-notes")`. Hostnames contain 1 to 30 lowercase letters, numbers, or hyphens, cannot start or end with a hyphen, and cannot use a reserved name. `setHostname()` returns the updated summary, or `undefined` when the account admin is not a machine member. Use `client.account(accountId).machines.list()` to see the change in that case.
 
 `duplicate()` lets an editor copy the machine's current files and conversations into an independent machine with the person making the copy as its only member, with the `editor` role. Sharing does not carry over. The copy goes to the account that pays for the person's work on the original, unless `accountId` says otherwise, and the person must be an admin of that account (`account_admin_required`): a non-admin member copying an account's machine names their home account. On an account with no plan the copy takes the original's `type` unless one is given.
 
@@ -195,7 +196,7 @@ Admins of the paying account manage the machine's name, hostname, hardware, dele
 
 Account admins create either a shareable link or an email invite with `machine.invites.create()`. An invite chooses the new member's role and can limit its lifetime or number of uses. Keep the returned `url`; listed invites intentionally do not reveal it again.
 
-An app can preview an invite before sign-in with `client.getInvitePreview(token)`. After sign-in, `client.redeemInvite(token)` adds or updates the member. Account admins can list and revoke invites, change member roles, and remove members. Any machine member can also remove themselves, including the person who created the machine. On an account's machine, `members.replaceRole(userId, { role })` on an account member who is not yet on the machine adds them outright, with no invite to accept: joining the account was the acceptance. For anyone else it fails with `invite_required`. The reverse holds for machine invites: creating one for an email that is on the paying account's roster, or on one of its open account invites, fails with `account_member`; add them, or put the machine on their account invite. `members.pending()` lists, for the paying account's admins, the takers of open account invites that put them on the machine.
+An app can preview an invite before sign-in with `client.invites.machine.preview(token)`. After sign-in, `client.invites.machine.redeem(token)` adds or updates the member. Account admins can list and revoke invites, change member roles, and remove members. Any machine member can also remove themselves, including the person who created the machine. On an account's machine, `members.replaceRole(userId, { role })` on an account member who is not yet on the machine adds them outright, with no invite to accept: joining the account was the acceptance. For anyone else it fails with `invite_required`. The reverse holds for machine invites: creating one for an email that is on the paying account's roster, or on one of its open account invites, fails with `account_member`; add them, or put the machine on their account invite. `members.pending()` lists, for the paying account's admins, the takers of open account invites that put them on the machine.
 
 ## Search a machine
 

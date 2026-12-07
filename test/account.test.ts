@@ -26,10 +26,10 @@ test("getUser returns only the person fields from the legacy response", async ()
       });
     },
   });
-  assert.deepEqual(await client.getUser(), user);
+  assert.deepEqual(await client.user.get(), user);
 });
 
-test("deleteUser and account deletion address different resources", async () => {
+test("user deletion and account deletion address different resources and evict account handle", async () => {
   const paths: string[] = [];
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
@@ -40,8 +40,11 @@ test("deleteUser and account deletion address different resources", async () => 
       return new Response(null, { status: path === "/v2/me" ? 202 : 204 });
     },
   });
-  await client.deleteUser();
-  await client.account("account/id").delete();
+  await client.user.delete();
+  const handle = client.account("account/id");
+  assert.equal(client.account("account/id"), handle);
+  await handle.delete();
+  assert.notEqual(client.account("account/id"), handle);
   assert.deepEqual(paths, ["/v2/me", "/v2/accounts/account%2Fid"]);
 });
 
@@ -122,24 +125,163 @@ test("createAccount posts to accounts and returns the created account", async ()
   assert.deepEqual(await client.createAccount(account.name), account);
 });
 
-test("account invite preview and redemption use account-invites routes", async () => {
+test("account and machine invite preview and redemption use invite routes", async () => {
   const requests: Array<{ method: string; path: string }> = [];
-  const preview = { accountId: "a1", accountName: "Acme", role: "member", email: null, inviterName: "Ada" };
-  const redemption = { accountId: "a1", role: "member", status: "joined" };
+  const accountPreview = { accountId: "a1", accountName: "Acme", role: "member", email: null, inviterName: "Ada" };
+  const accountRedemption = { accountId: "a1", role: "member", status: "joined" };
+  const machinePreview = { machineId: "m1", machineName: "Lab", role: "editor", email: null, inviterName: "Ada" };
+  const machineRedemption = { machineId: "m1", role: "editor", status: "joined" };
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {
       const path = new URL(String(input)).pathname;
       const method = init?.method ?? "GET";
       requests.push({ method, path });
-      return Response.json(method === "GET" ? preview : redemption);
+      if (path.startsWith("/v2/account-invites/")) {
+        return Response.json(method === "GET" ? accountPreview : accountRedemption);
+      }
+      return Response.json(method === "GET" ? machinePreview : machineRedemption);
     },
   });
-  assert.deepEqual(await client.getAccountInvitePreview("tok/1"), preview);
-  assert.deepEqual(await client.redeemAccountInvite("tok/1"), redemption);
+  assert.deepEqual(await client.invites.account.preview("tok/1"), accountPreview);
+  assert.deepEqual(await client.invites.account.redeem("tok/1"), accountRedemption);
+  assert.deepEqual(await client.invites.machine.preview("tok/2"), machinePreview);
+  assert.deepEqual(await client.invites.machine.redeem("tok/2"), machineRedemption);
   assert.deepEqual(requests, [
     { method: "GET", path: "/v2/account-invites/tok%2F1" },
     { method: "POST", path: "/v2/account-invites/tok%2F1/redemption" },
+    { method: "GET", path: "/v2/invites/tok%2F2" },
+    { method: "POST", path: "/v2/invites/tok%2F2/redemption" },
+  ]);
+});
+
+test("account machines list and create bind accountId", async () => {
+  const requests: Array<{ method: string; path: string; body: unknown }> = [];
+  const machine = { id: "m1", name: "Box", accountId: "a/1" };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, path, body });
+      if (method === "GET") return Response.json({ machines: [machine] });
+      return Response.json(machine, { status: 201 });
+    },
+  });
+  assert.deepEqual(await client.account("a/1").machines.list(), [machine]);
+  assert.deepEqual(
+    await client.account("a/1").machines.create({ name: "Box", type: "R1", machineImageId: "img1" }),
+    machine,
+  );
+  assert.deepEqual(requests, [
+    { method: "GET", path: "/v2/accounts/a%2F1/machines", body: undefined },
+    { method: "POST", path: "/v2/machines", body: { name: "Box", type: "R1", machineImageId: "img1", accountId: "a/1" } },
+  ]);
+});
+
+test("account watch and providers watch scope events to their account", async () => {
+  const { RoolAccountApi } = await import("../src/account.js");
+  const events = new Set<(event: import("../src/events.js").RoolClientEvent) => void>();
+  let accountReads = 0;
+  let providerReads = 0;
+  let accountData = { id: "a1", name: "First" };
+  let providerData = { always: [], optional: [{ id: "p1", name: "P1", vendor: "V", whatIsSent: "x", usedFor: [], whenOff: "y", enabled: true }] };
+  const putBodies: unknown[] = [];
+
+  const api = new RoolAccountApi("a1", {
+    request: async (path, init) => {
+      assert.equal(path, "/v2/accounts/a1/providers/p1");
+      assert.equal(init?.method, "PUT");
+      putBodies.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 204 });
+    },
+    requestJson: async <T>(path: string): Promise<T> => {
+      if (path === "/v2/accounts/a1") { accountReads++; return accountData as T; }
+      if (path === "/v2/accounts/a1/providers") { providerReads++; return providerData as T; }
+      throw new Error(`Unexpected path: ${path}`);
+    },
+    subscribeEvents: (listener) => { events.add(listener); return () => { events.delete(listener); }; },
+    deleted: () => {},
+  });
+
+  const emit = (event: import("../src/events.js").RoolClientEvent) => { for (const l of events) l(event); };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  const accountViews: unknown[] = [];
+  const providerViews: unknown[] = [];
+  const stopAccount = api.watch((v) => accountViews.push(v));
+  const stopProviders = api.providers.watch((v) => providerViews.push(v));
+  await settle();
+  assert.equal(accountReads, 1);
+  assert.equal(providerReads, 1);
+
+  emit({ type: "account_changed", accountId: "other", timestamp: 1 });
+  emit({ type: "providers_changed", accountId: "other", timestamp: 1 });
+  await settle();
+  assert.equal(accountReads, 1);
+  assert.equal(providerReads, 1);
+
+  accountData = { id: "a1", name: "Second" };
+  emit({ type: "account_changed", accountId: "a1", timestamp: 2 });
+  await settle();
+  assert.equal(accountReads, 2);
+  assert.equal(providerReads, 1);
+  assert.deepEqual(accountViews.at(-1), { account: accountData, loading: false, error: null });
+
+  providerData = { always: [], optional: [{ ...providerData.optional[0], enabled: false }] };
+  await api.providers.setEnabled("p1", false);
+  emit({ type: "providers_changed", accountId: "a1", timestamp: 3 });
+  await settle();
+  assert.equal(providerReads, 2);
+  assert.deepEqual(putBodies, [{ enabled: false }]);
+  assert.deepEqual(providerViews.at(-1), { providers: providerData, loading: false, error: null });
+
+  stopAccount();
+  stopProviders();
+  assert.equal(events.size, 0);
+});
+
+test("user profile, appData and vouchers use their grouped routes", async () => {
+  const requests: Array<{ method: string; path: string; body: unknown }> = [];
+  const voucher = { id: "v1", code: "AAAA-BBBB" };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, path, body });
+      if (path === "/v2/me/profile") return Response.json({ name: "Ada", marketingOptIn: false });
+      if (path === "/v2/me/app-data") return Response.json({ theme: "dark" });
+      if (path.startsWith("/v2/me/app-data/")) return new Response(null, { status: 204 });
+      if (path === "/v2/me/vouchers") return Response.json({ vouchers: [voucher] });
+      if (path === "/v2/vouchers/CODE") return Response.json({ holderName: "Ada", voucher: { kind: "credits", credits: 10 }, description: "10" });
+      if (path === "/v2/vouchers/CODE/claim") return Response.json({ voucher: { kind: "credits", credits: 10 }, description: "10" });
+      return Response.json(voucher);
+    },
+  });
+  await client.user.profile.get();
+  await client.user.profile.replace({ name: "Ada", marketingOptIn: false });
+  await client.user.appData.get();
+  await client.user.appData.set("k/1", 42);
+  await client.user.appData.delete("k/1");
+  assert.deepEqual(await client.vouchers.list(), [voucher]);
+  await client.vouchers.preview("CODE");
+  await client.vouchers.claim("CODE");
+  await client.vouchers.update("v/1", { archived: true });
+  await client.vouchers.rotateCode("v/1");
+  assert.deepEqual(requests, [
+    { method: "GET", path: "/v2/me/profile", body: undefined },
+    { method: "PUT", path: "/v2/me/profile", body: { name: "Ada", marketingOptIn: false } },
+    { method: "GET", path: "/v2/me/app-data", body: undefined },
+    { method: "PUT", path: "/v2/me/app-data/k%2F1", body: { value: 42 } },
+    { method: "DELETE", path: "/v2/me/app-data/k%2F1", body: undefined },
+    { method: "GET", path: "/v2/me/vouchers", body: undefined },
+    { method: "GET", path: "/v2/vouchers/CODE", body: undefined },
+    { method: "POST", path: "/v2/vouchers/CODE/claim", body: undefined },
+    { method: "PATCH", path: "/v2/me/vouchers/v%2F1", body: { archived: true } },
+    { method: "POST", path: "/v2/me/vouchers/v%2F1/code", body: undefined },
   ]);
 });
 

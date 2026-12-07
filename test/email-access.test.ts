@@ -21,7 +21,7 @@ test("email access uses authenticated user routes and unwraps the list", async (
       return Response.json({ addresses: [address] });
     },
   });
-  const api = client.emailAccess;
+  const api = client.user.emailAccess;
   assert.deepEqual(await api.list(), [address]);
   assert.deepEqual(await api.requestConfirmation(address.email), address);
   await api.remove(address.id);

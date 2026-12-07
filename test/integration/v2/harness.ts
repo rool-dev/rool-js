@@ -3,9 +3,11 @@ import {
   RoolClient,
   RoolProblem,
   roolSdkVersion,
+  type AccountMachineCreation,
   type MachineFiles,
   type MachineFilePath,
   type MachineDirectoryView,
+  type MachineSummary,
 } from "../../../src/index.js";
 import { createTestAuth, type TestAuthProfile } from "./auth.js";
 
@@ -38,6 +40,15 @@ export function createTestClient(
     onAuthInvalidated: auth?.logout,
     fetch: fetchRequest,
   });
+}
+
+export async function createHomeMachine(
+  client: RoolClient,
+  settings: AccountMachineCreation,
+): Promise<MachineSummary> {
+  const home = (await client.listAccounts()).find((account) => account.home);
+  assert(home, "Signed-in user must have a home account");
+  return client.account(home.id).machines.create(settings);
 }
 
 export class MachineCleanup {

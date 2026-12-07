@@ -1,7 +1,7 @@
 /** Local MCP smoke test. Reads state without starting external OAuth consent. */
 import assert from "node:assert/strict";
 import { expectProblem } from "./assertions.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const unauthenticatedClient = createTestClient(null);
@@ -9,7 +9,7 @@ const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
   const owned = machineCleanup.track(
-    await client.createMachine({ name: `SDK MCP routes ${Date.now()}` }),
+    await createHomeMachine(client, { name: `SDK MCP routes ${Date.now()}` }),
   );
   const machine = client.machine(owned.id);
 

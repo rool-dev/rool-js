@@ -175,6 +175,7 @@ test("an account's machine image watch re-reads on that account's changes and is
       return { machineImages: saved } as T;
     },
     subscribeEvents: (listener) => { events.add(listener); return () => { events.delete(listener); }; },
+    deleted: () => {},
   });
   const emit = (accountId: string) => { for (const listener of events) listener({ type: "account_changed", accountId, timestamp: Date.now() }); };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10));

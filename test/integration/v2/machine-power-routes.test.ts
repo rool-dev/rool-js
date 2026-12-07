@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { MachineResources } from "../../../src/index.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const client = createTestClient();
 const machineCleanup = new MachineCleanup(client);
@@ -20,7 +20,7 @@ function load(a: MachineResources, b: MachineResources): number {
 
 async function main(): Promise<void> {
   const created = machineCleanup.track(
-    await client.createMachine({ name: `SDK machine power ${Date.now()}` }),
+    await createHomeMachine(client, { name: `SDK machine power ${Date.now()}` }),
   );
   const machine = client.machine(created.id);
 

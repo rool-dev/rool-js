@@ -176,7 +176,7 @@ test("the real event poll drives ACL changes and cursor resets, not mutation res
     await waitFor(() => !!reply && views.at(-1)?.loading === false);
     const before = aclCalls;
     await client.machine("m").members.remove("u");
-    await assert.rejects(client.getAccount("a"), RoolProblem);
+    await assert.rejects(client.account("a").get(), RoolProblem);
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(aclCalls, before);
     data = answer(false);

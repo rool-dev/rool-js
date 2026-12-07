@@ -293,16 +293,18 @@ export interface MachineSettings {
   name: string;
 }
 
-export interface MachineCreation extends MachineSettings {
+export interface AccountMachineCreation extends MachineSettings {
   /** A type from `Pricing.machineTypes` rents the machine; without one it
    *  takes one of the plan's free machines. Required on an account with no
    *  plan, where a copy defaults to the original's. */
   type?: string | null;
-  /** An account the user administers; by default their home account
-   *  (a duplicate goes where its original's work is paid from). */
-  accountId?: string | null;
   /** A machine image of the paying account to boot on; the stock system by default. */
   machineImageId?: string | null;
+}
+
+export interface MachineCreation extends AccountMachineCreation {
+  /** An account the user administers; by default where the original's work is paid from. */
+  accountId?: string | null;
 }
 
 export interface MachineCheckpoint {
@@ -618,10 +620,6 @@ export interface Voucher {
   note: string | null;
   /** Set when the holder has hidden this voucher; the code still claims */
   archivedAt: string | null;
-}
-
-export interface VoucherList {
-  vouchers: Voucher[];
 }
 
 /** Changes to a voucher's bookkeeping. Undefined leaves a field as it is;
