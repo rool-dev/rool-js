@@ -150,10 +150,10 @@ test("watch catches up, follows the current run, and settles saved turns", async
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
       if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
-      if (url.pathname === "/v2/session") {
-        return Response.json({ syncToken: "token" });
-      }
       if (url.pathname === "/v2/events") {
+        if (!url.searchParams.has("syncToken")) {
+          return Response.json({ syncToken: "token", events: [] });
+        }
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener(
             "abort",

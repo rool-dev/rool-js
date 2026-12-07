@@ -96,6 +96,9 @@ export class RoolClient {
 
     this.events = createRoolEvents({
       poll: (syncToken, signal) => {
+        if (syncToken === undefined) {
+          return this.request("/v2/events", { signal }, true);
+        }
         const query = new URLSearchParams({ syncToken });
         return this.request(
           `/v2/events?${query}`,
@@ -103,7 +106,6 @@ export class RoolClient {
           true,
         );
       },
-      getSession: () => this.getSession(),
     });
     this.hub = {
       machineImages: new HubMachineImagesClient(this.apiUrl, this.transport()),

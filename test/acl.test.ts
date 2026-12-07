@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RoolClient, RoolProblem, type RoolAcl, type RoolAclView, type RoolClientEvent, type RoolSession } from "../src/index.js";
+import { RoolClient, RoolProblem, type RoolAcl, type RoolAclView, type RoolClientEvent } from "../src/index.js";
 import { AclClient } from "../src/acl.js";
 
 function answer(allowed = true): RoolAcl {
@@ -134,14 +134,14 @@ test("stopping aborts work and a later watch cannot receive the old user's answe
   } finally { stopNext(); }
 });
 
-test("session recovery refetches ACL", async () => {
+test("resync recovery refetches ACL", async () => {
   const f = fixture();
   const views: RoolAclView[] = [];
   const stop = f.api.watch(view => views.push(view));
   try {
     await waitFor(() => views.at(-1)?.loading === false);
     f.setLoad(async () => answer(false));
-    f.emit({ type: "session", session: {} as RoolSession });
+    f.emit({ type: "resync" });
     assert.equal(views.at(-1)?.acl, null);
     await waitFor(() => views.at(-1)?.loading === false);
     assert.equal(f.calls, 2);
@@ -149,19 +149,23 @@ test("session recovery refetches ACL", async () => {
 });
 
 test("the real event poll drives ACL changes and cursor resets, not mutation responses or refusals", async () => {
-  let aclCalls = 0, sessions = 0;
+  let aclCalls = 0, bootstraps = 0;
   let reply: ((response: Response) => void) | null = null;
   let data = answer();
   const client = new RoolClient({
     apiUrl: "https://api.example",
     fetch: async (input, init) => {
-      const path = new URL(String(input)).pathname;
-      if (path === "/v2/acl") { aclCalls++; return Response.json(data); }
-      if (path === "/v2/session") return Response.json({ syncToken: `session-${++sessions}` });
-      if (path === "/v2/events") return new Promise((resolve, reject) => {
-        reply = response => { reply = null; resolve(response); };
-        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
-      });
+      const url = new URL(String(input));
+      if (url.pathname === "/v2/acl") { aclCalls++; return Response.json(data); }
+      if (url.pathname === "/v2/events") {
+        if (!url.searchParams.has("syncToken")) {
+          return Response.json({ syncToken: `cursor-${++bootstraps}`, events: [] });
+        }
+        return new Promise((resolve, reject) => {
+          reply = response => { reply = null; resolve(response); };
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       return Response.json({ type: "about:blank", title: "Forbidden", status: 403, code: "forbidden", detail: "Refused" }, { status: 403 });
     },
@@ -181,6 +185,6 @@ test("the real event poll drives ACL changes and cursor resets, not mutation res
     await waitFor(() => !!reply);
     data = answer(true);
     reply!(new Response(null, { status: 409 }));
-    await waitFor(() => sessions === 2 && views.at(-1)?.acl?.machines.m.actions["machine.members.remove"] === true);
+    await waitFor(() => bootstraps === 2 && views.at(-1)?.acl?.machines.m.actions["machine.members.remove"] === true);
   } finally { stop(); }
 });

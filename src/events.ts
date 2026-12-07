@@ -1,6 +1,5 @@
 import { RoolAuthUnavailableError } from "./auth-base.js";
 import { RoolProblem } from "./problem.js";
-import type { RoolSession } from "./types.js";
 
 export type RoolUserEvent =
   | { type: "maintenance"; message: string; timestamp: number }
@@ -24,7 +23,7 @@ export type RoolUserEvent =
     };
 
 export type RoolClientEvent =
-  { type: "session"; session: RoolSession } | RoolUserEvent;
+  { type: "resync" } | RoolUserEvent;
 
 export interface RoolEvents {
   readonly error: unknown;
@@ -32,8 +31,7 @@ export interface RoolEvents {
 }
 
 interface RoolEventsTransport {
-  poll(syncToken: string, signal: AbortSignal): Promise<Response>;
-  getSession(): Promise<RoolSession>;
+  poll(syncToken: string | undefined, signal: AbortSignal): Promise<Response>;
 }
 
 interface SyncReport {
@@ -105,9 +103,7 @@ class RoolEventPoller implements RoolEvents {
   }
 
   private async run(signal: AbortSignal): Promise<void> {
-    let session = await this.loadSession(signal);
-    if (!session) return;
-    let syncToken = session.syncToken;
+    let syncToken: string | undefined;
     let retryMs = 250;
 
     while (!signal.aborted) {
@@ -115,10 +111,7 @@ class RoolEventPoller implements RoolEvents {
         const response = await this.poll(syncToken, signal);
         if (response.status === 409) {
           await response.arrayBuffer();
-          session = await this.transport.getSession();
-          if (signal.aborted) return;
-          syncToken = session.syncToken;
-          this.emit({ type: "session", session });
+          syncToken = undefined;
           this.currentError = null;
           retryMs = 250;
           continue;
@@ -133,8 +126,10 @@ class RoolEventPoller implements RoolEvents {
 
         const report = parseSyncReport(await response.json());
         if (signal.aborted) return;
-        for (const event of report.events) this.emit(event);
+        const wasBootstrap = syncToken === undefined;
         syncToken = report.syncToken;
+        if (wasBootstrap) this.emit({ type: "resync" });
+        for (const event of report.events) this.emit(event);
         this.currentError = null;
         retryMs = 250;
       } catch (error) {
@@ -149,30 +144,8 @@ class RoolEventPoller implements RoolEvents {
     }
   }
 
-  private async loadSession(signal: AbortSignal): Promise<RoolSession | null> {
-    let retryMs = 250;
-    while (!signal.aborted) {
-      try {
-        const session = await this.transport.getSession();
-        if (signal.aborted) return null;
-        this.emit({ type: "session", session });
-        this.currentError = null;
-        return session;
-      } catch (error) {
-        if (signal.aborted) return null;
-        this.currentError = error;
-        await abortableDelay(
-          isAuthShaped(error) ? AUTH_RETRY_MS : retryMs,
-          signal,
-        );
-        retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
-      }
-    }
-    return null;
-  }
-
   private async poll(
-    syncToken: string,
+    syncToken: string | undefined,
     signal: AbortSignal,
   ): Promise<Response> {
     const pollController = new AbortController();

@@ -6,7 +6,7 @@ Live updates tell a client that something changed. They are not a second copy of
 
 ## User events
 
-`client.events.subscribe()` starts the event loop. Its first event is a `session` containing the current user, accounts, profile, app data, machines, and server information. Later events identify the part that may now be stale:
+`client.events.subscribe()` starts the event loop. Its first event is `resync`, signalling that the event cursor is established and any state the app cares about should be fetched. Later events identify the part that may now be stale:
 
 | Event                     | What to refresh                                                                                            |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ const chat = await agent.conversation(event.conversationId).get();
 
 An `account_changed` for an account the user has left, or that was deleted, makes `getAccount()` fail with `account_not_found`: drop that account.
 
-Treat a new `session` event as a full reset of user and account state. It can also arrive later if Rool can no longer continue from the previous event.
+Treat a `resync` event as a full reset of user and account state (for example, re-fetch `client.getSession()` or the specific resources your app holds). It also arrives later if Rool can no longer continue from the previous event.
 
 Events may combine several quick changes, so do not use them as an audit log or count on one event per write. The loop retries temporary failures automatically. `client.events.error` exposes its current error, and polling stops after the last subscriber unsubscribes.
 
@@ -52,6 +52,6 @@ No application handler is needed to log these messages.
 
 ## Higher-level watchers
 
-`client.emailAccess.watch()` keeps the user's [extra email addresses](/client-and-account/#email-access) current, including confirmation state. It fetches them separately from the session and refreshes them on `email_access_changed` and session resets.
+`client.emailAccess.watch()` keeps the user's [extra email addresses](/client-and-account/#email-access) current, including confirmation state. It refreshes them on `email_access_changed` and `resync`.
 
 `machine.webdavCredentials.watch()` keeps [WebDAV credential metadata](/files/#connect-an-external-webdav-client) current, without passwords. `machine.mcpConnections.watch()` maintains the connection collection, including OAuth authorization state. `conversation.watch()` refreshes saved turns and follows the current run for live output. Use the lower-level event subscription only when maintaining your own state model.

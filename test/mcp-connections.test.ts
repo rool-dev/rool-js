@@ -133,7 +133,7 @@ test("watch keeps the MCP connection collection current", async () => {
   });
 
   currentConnections = [];
-  emit({ type: "session", session: {} } as RoolClientEvent);
+  emit({ type: "resync" });
   await waitFor(() => views.at(-1)?.connections.length === 0);
 
   const raceStart = views.length;

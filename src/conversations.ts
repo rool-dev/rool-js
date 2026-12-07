@@ -584,8 +584,8 @@ class ConversationClient implements MachineConversation {
         event.machineId === this.machineId &&
         event.agentId === this.agentId &&
         event.conversationId === this.id;
-      if (event.type === "session" || matchesConversation) {
-        if (!this.followTask || event.type === "session") this.requestSync();
+      if (event.type === "resync" || matchesConversation) {
+        if (!this.followTask || event.type === "resync") this.requestSync();
       }
     });
     this.requestSync();

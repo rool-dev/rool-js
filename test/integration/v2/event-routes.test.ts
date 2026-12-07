@@ -93,9 +93,7 @@ async function main(): Promise<void> {
   unsubscribePrimary = primaryEvents.unsubscribe;
 
   const initial = await primaryEvents.next();
-  assert.equal(initial.type, "session");
-  if (initial.type !== "session") throw new Error("unreachable");
-  assert.equal(initial.session.user.id, (await primaryClient.getUser()).id);
+  assert.equal(initial.type, "resync");
 
   originalUserAppData = await primaryClient.getUserAppData();
   await primaryClient.setUserAppData(USER_APP_DATA_KEY, Date.now());
@@ -123,7 +121,7 @@ async function main(): Promise<void> {
     memberClient.events.subscribe(listener),
   );
   unsubscribeMember = memberEvents.unsubscribe;
-  assert.equal((await memberEvents.next()).type, "session");
+  assert.equal((await memberEvents.next()).type, "resync");
 
   const primaryMachine = primaryClient.machine(machine.id);
   const memberMachine = memberClient.machine(machine.id);
