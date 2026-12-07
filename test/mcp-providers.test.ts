@@ -57,7 +57,7 @@ test("account MCP providers CRUD and machine provider list/connect", async () =>
     id: "p_Ab12Cd",
     name: "Internal Tools",
     defaultConnectionName: "internal",
-    description: "Team gateway",
+    description: "Account gateway",
     hostname: "mcp.example.test",
     authentication: { type: "oauth", clientId: true, clientSecret: true, scopes: ["api://example/mcp", "offline_access"] },
     createdAt: "2026-12-07T00:00:00.000Z",
@@ -71,7 +71,7 @@ test("account MCP providers CRUD and machine provider list/connect", async () =>
   const machineProvider: MachineMcpProvider = {
     id: "p_Ab12Cd",
     name: "Internal Tools",
-    description: "Team gateway",
+    description: "Account gateway",
     source: "account",
     authenticationKind: "oauth",
     defaultConnectionName: "internal",

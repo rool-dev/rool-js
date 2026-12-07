@@ -108,6 +108,41 @@ test("fill posts the dollars to move and returns the account", async () => {
   assert.deepEqual(await client.account("a1").fill(2), account);
 });
 
+test("createAccount posts to accounts and returns the created account", async () => {
+  const account = { id: "a1", name: "Acme", role: "admin" } satisfies Pick<RoolAccount, "id" | "name" | "role">;
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/accounts");
+      assert.equal(init?.method, "POST");
+      assert.deepEqual(JSON.parse(String(init?.body)), { name: account.name });
+      return Response.json(account, { status: 201 });
+    },
+  });
+  assert.deepEqual(await client.createAccount(account.name), account);
+});
+
+test("account invite preview and redemption use account-invites routes", async () => {
+  const requests: Array<{ method: string; path: string }> = [];
+  const preview = { accountId: "a1", accountName: "Acme", role: "member", email: null, inviterName: "Ada" };
+  const redemption = { accountId: "a1", role: "member", status: "joined" };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const method = init?.method ?? "GET";
+      requests.push({ method, path });
+      return Response.json(method === "GET" ? preview : redemption);
+    },
+  });
+  assert.deepEqual(await client.getAccountInvitePreview("tok/1"), preview);
+  assert.deepEqual(await client.redeemAccountInvite("tok/1"), redemption);
+  assert.deepEqual(requests, [
+    { method: "GET", path: "/v2/account-invites/tok%2F1" },
+    { method: "POST", path: "/v2/account-invites/tok%2F1/redemption" },
+  ]);
+});
+
 test("getPricing reads the pricing route, with a country when one is given", async () => {
   const paths: string[] = [];
   const client = new RoolClient({

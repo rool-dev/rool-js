@@ -143,8 +143,8 @@ export class RoolClient {
     return this.requestJson(`/v2/accounts/${encodeURIComponent(accountId)}`);
   }
 
-  /** Start a team: a new account with no plan, with the user as its admin. */
-  createTeam(name: string): Promise<RoolAccount> {
+  /** Create a new account with no plan, with the user as its admin. */
+  createAccount(name: string): Promise<RoolAccount> {
     return this.requestJson("/v2/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -281,11 +281,11 @@ export class RoolClient {
     );
   }
 
-  getTeamInvitePreview(token: string): Promise<AccountInvitePreview> {
+  getAccountInvitePreview(token: string): Promise<AccountInvitePreview> {
     return this.requestJson(`/v2/account-invites/${encodeURIComponent(token)}`);
   }
 
-  redeemTeamInvite(token: string): Promise<AccountInviteRedemption> {
+  redeemAccountInvite(token: string): Promise<AccountInviteRedemption> {
     return this.requestJson(
       `/v2/account-invites/${encodeURIComponent(token)}/redemption`,
       { method: "POST" },

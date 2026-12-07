@@ -79,7 +79,7 @@ An address has `id`, `email`, `createdAt`, `confirmedAt` and `expiresAt`, with d
 
 `account(id).getProviders()` returns the third parties that receive content from the account's machines, with server-written disclosure copy: `always` lists the processors of record, `optional` the ones the account can turn off, each with `enabled`.
 
-- The policy belongs to the machine's account. It applies to everyone working on that machine, whoever pays, so a guest on a team machine gets the team's policy.
+- The policy belongs to the machine's account. It applies to everyone working on that machine, whoever pays, so a guest on another account's machine gets that account's policy.
 - Members read it. Admins change it with `account(id).setProviderEnabled(id, enabled)`, which fails with `provider_not_found` for an id that is not switchable.
 - The server enforces it inside conversations: a tool call that needs a disabled provider fails with a message naming it, and a generation only that provider could serve settles as an error turn.
 
@@ -108,30 +108,30 @@ An address has `id`, `email`, `createdAt`, `confirmedAt` and `expiresAt`, with d
 - `dollars`: the top-up range, when and by how much dollars refill the credits, how many days of rent the balance may go below zero, and `usdPerCredit`.
 - `usage`: what calls cost, in dollars for everyone. Models are priced per million input, cached and output tokens; images, searches, page reads and speech per `unit`.
 
-## Teams
+## Managing accounts
 
-A team is an account people share. It pays for what its members do on its machines, and starts with no balance.
+An account can be shared across members. It pays for what its members do on its machines, and a newly created account starts with no balance.
 
-`createTeam(name)` starts one with the user as its only admin. A team has no plan (`plan` is `team`), except that it is on Standard while it is someone's home. `getPricing().market.teams` says whether the user may start one where they are; `createTeam()` fails with `team_not_available` otherwise, so hide "Start a team" when it is false.
+`createAccount(name)` creates one with the user as its only admin. It has no plan (`plan` is `team`), except that it is on Standard while it is someone's home. `getPricing().market.teams` says whether the user may create another account where they are; `createAccount()` fails with `team_not_available` otherwise, so hide account creation when it is false.
 
 `client.account(accountId)` is a handle on an account the user is a member of. `rename(name)` renames it, and `listMachines()` returns every machine it pays for, including those the admin is not a member of. Both are for admins.
 
-Members only see the team's machines they are on. Every roster change sends `account_changed` to the members.
+Members only see the account's machines they are on. Every roster change sends `account_changed` to the members.
 
 ### Members
 
 - `members.list()` returns the roster.
 - `members.setRole(userId, role)` makes someone an `admin` or a `member` and returns the role the server recorded. An account always keeps one admin (`last_account_admin`).
 - `members.remove(userId)` takes someone off the roster and off every machine of the account. A member leaves by removing themselves. The last account admin cannot leave (`last_account_admin`).
-- `members.setDailyLimit(userId, usd)` caps what a member, admins included, spends on the team in any 24 hours; `null` lifts it. Spend at the cap fails as out of money until charges age out of the window. It fails with `invalid_member_limit` for anything but null or dollars from 0 up, and with `account_member_not_found` for someone not on the roster or on an account with one member.
+- `members.setDailyLimit(userId, usd)` caps what a member, admins included, spends on the account in any 24 hours; `null` lifts it. Spend at the cap fails as out of money until charges age out of the window. It fails with `invalid_member_limit` for anything but null or dollars from 0 up, and with `account_member_not_found` for someone not on the roster or on an account with one member.
 
 Each member's `spentUsd` on the roster is their charges in the last 24 hours, kept whether or not they have a cap. The user's own `RoolAccount` carries both figures.
 
 ### Invites
 
-`invites.create({ role, email, machines })` mints an invite link, emailed when `email` is set. Any account takes invites. `getTeamInvitePreview(token)` and `redeemTeamInvite(token)` show and accept one.
+`invites.create({ role, email, machines })` mints an invite link, emailed when `email` is set. Any account takes invites. `getAccountInvitePreview(token)` and `redeemAccountInvite(token)` show and accept one.
 
-`machines` names machines of the team, each with a machine role. The taker lands on them when they accept and has no access before. This puts a new teammate on their machines with one email and no machine invites; a link without an email can carry machines too, as an onboarding link. On an open invite, `invites.setMachine(inviteId, machineId, role)` and `invites.removeMachine(inviteId, machineId)` change the list. They fail with `account_invite_not_found` once the invite is used, revoked or expired, and with `machine_not_on_account` for a machine the team does not pay for.
+`machines` names machines of the account, each with a machine role. The taker lands on them when they accept and has no access before. This puts a new member on their machines with one email and no machine invites; a link without an email can carry machines too, as an onboarding link. On an open invite, `invites.setMachine(inviteId, machineId, role)` and `invites.removeMachine(inviteId, machineId)` change the list. They fail with `account_invite_not_found` once the invite is used, revoked or expired, and with `machine_not_on_account` for a machine the account does not pay for.
 
 ### Joining, leaving and deleting
 
@@ -161,7 +161,7 @@ A plan gives an account a number of free machines, at the plan's type. A machine
 
 On a machine summary, `machineType` is the hardware it boots with and `rented` says whether it pays rent. A free machine boots with its plan's type and pays nothing.
 
-Setting the type is for the account's admins, as is copying a machine onto a team:
+Setting the type is for the account's admins, as is copying a machine onto an account:
 
 - `createMachine({ name, accountId, type })` creates a rented machine.
 - `machine.setType(type)` changes the type from the next boot. It returns the updated summary, or `undefined` when the admin is not a member of the machine; `client.account(accountId).listMachines()` then shows the change.
@@ -177,4 +177,4 @@ Rent may take the dollar balance below zero by up to `getPricing().dollars.overd
 
 ### Who pays
 
-Who pays depends on the person as well as the machine. A machine summary's `payingAccountId` is the account that pays for the user's work on it: the machine's account (`accountId`) when they are a member of it, their home account otherwise. Show the balance of that account, and its name when it is a team.
+Who pays depends on the person as well as the machine. A machine summary's `payingAccountId` is the account that pays for the user's work on it: the machine's account (`accountId`) when they are a member of it, their home account otherwise. Show the balance of that account, and its name when it has one.

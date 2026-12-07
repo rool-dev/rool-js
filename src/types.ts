@@ -190,7 +190,7 @@ export interface PricingMarket {
   subscriptions: boolean;
   /** Dollar top-ups, which are sold on the web only (`top_up_not_available`). */
   dollars: boolean;
-  /** Whether the caller may start a team (`team_not_available`). */
+  /** Whether the caller may create another account (`team_not_available`). */
   teams: boolean;
 }
 
@@ -534,7 +534,7 @@ export interface AccountMachine {
   machineImage: MachineImageRef | null;
 }
 
-/** A machine a team invite puts its taker on when they accept. */
+/** A machine an account invite puts its taker on when they accept. */
 export interface AccountInviteMachine {
   machineId: string;
   role: MachineInviteRole;
@@ -557,11 +557,11 @@ export interface CreateAccountInvite {
   email?: string | null;
   expiresInDays?: number | null;
   maxUses?: number | null;
-  /** Machines of the team its taker lands on; `machine_not_on_account` for any other, `account_invite_not_found` on a closed invite. */
+  /** Machines of the account its taker lands on; `machine_not_on_account` for any other, `account_invite_not_found` on a closed invite. */
   machines?: AccountInviteMachine[];
 }
 
-/** Someone a team invite will put on the machine when they accept it. */
+/** Someone an account invite will put on the machine when they accept it. */
 export interface PendingMachineMember {
   inviteId: string;
   email: string | null;

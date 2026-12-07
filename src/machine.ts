@@ -117,7 +117,7 @@ export interface MachineCheckpointsApi {
 
 export interface MachineMembersApi {
   list(): Promise<MachineMember[]>;
-  /** Takers of the paying team's open invites that put them here; account admins only. */
+  /** Takers of the paying account's open invites that put them here; account admins only. */
   pending(): Promise<PendingMachineMember[]>;
   getRole(userId: string): Promise<MachineMemberRoleConfiguration>;
   /** Account admins only; can also add a member of the paying account directly. */
