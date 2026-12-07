@@ -32,6 +32,11 @@ export type {
   RoolHubApi,
 } from "./machine-images.js";
 export type { EmailAccessApi, EmailAccessListener, EmailAccessView } from "./email-access.js";
+export type {
+  AccountMcpProvidersApi,
+  AccountMcpProvidersListener,
+  AccountMcpProvidersView,
+} from "./mcp-providers.js";
 export type { AccountInvitesApi, AccountMembersApi } from "./account.js";
 export { RoolFileError } from "./files.js";
 export type {
@@ -126,17 +131,22 @@ export type {
   AccountInvitePreview,
   AccountInviteRedemption,
   AccountMachine,
+  AccountMcpProvider,
+  AccountMcpProviderAuthentication,
+  AccountMcpProviderAuthenticationSummary,
+  AccountMcpProviderAuthenticationUpdate,
+  AccountMcpProviderList,
   AccountMember,
   AccountRole,
   AutoRecharge,
   UsagePrice,
   ClientCompatibility,
   CreateAccountInvite,
-  CreateCustomMcpConnection,
+  CreateAccountMcpProvider,
   CreatedAccountInvite,
   CreateMachineInvite,
-  CreateMcpConnection,
   CreatedMachineInvite,
+  UpdateAccountMcpProvider,
   Voucher,
   VoucherClaimResult,
   VoucherList,
@@ -158,12 +168,11 @@ export type {
   MachineMember,
   PendingMachineMember,
   MachineMemberRoleConfiguration,
+  MachineMcpProvider,
   MachineMeta,
   McpAuthorization,
   McpConnection,
-  McpConnectionAuthentication,
   McpConnectionAuthenticationSummary,
-  McpProvider,
   MachineRole,
   MachineSettings,
   MachineResources,

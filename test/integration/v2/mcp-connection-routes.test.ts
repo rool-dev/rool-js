@@ -8,25 +8,27 @@ const unauthenticatedClient = createTestClient(null);
 const machineCleanup = new MachineCleanup(client);
 
 async function main(): Promise<void> {
-  console.log("Checking MCP provider authentication and catalog...");
+  const owned = machineCleanup.track(
+    await client.createMachine({ name: `SDK MCP routes ${Date.now()}` }),
+  );
+  const machine = client.machine(owned.id);
+
+  console.log("Checking machine MCP provider authentication and catalog...");
   await expectProblem(
-    () => unauthenticatedClient.listMcpProviders(),
+    () => unauthenticatedClient.machine(owned.id).mcpProviders.list(),
     401,
     "authentication_required",
   );
-  const providers = await client.listMcpProviders();
+  const providers = await machine.mcpProviders.list();
   assert(Array.isArray(providers));
   for (const provider of providers) {
     assert.equal(typeof provider.id, "string");
     assert.equal(typeof provider.name, "string");
     assert.equal(typeof provider.description, "string");
-    assert.equal(new URL(provider.logoUrl).protocol, "https:");
+    if (provider.logoUrl !== undefined) {
+      assert.equal(new URL(provider.logoUrl).protocol, "https:");
+    }
   }
-
-  const owned = machineCleanup.track(
-    await client.createMachine({ name: `SDK MCP routes ${Date.now()}` }),
-  );
-  const machine = client.machine(owned.id);
 
   console.log(
     "Reading connections and checking provider authorization errors...",

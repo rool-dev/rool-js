@@ -51,22 +51,6 @@ test("machine MCP connections use the connection routes", async () => {
 
   assert.deepEqual(await connections.list(), [connection]);
   assert.deepEqual(await connections.get("connection/id"), connection);
-  assert.deepEqual(
-    await connections.create({
-      name: "notion",
-      description: "Company documents and notes",
-      url: "https://mcp.notion.com/mcp",
-      authentication: { type: "oauth" },
-    }),
-    connection,
-  );
-  assert.deepEqual(
-    await connections.replaceAuthentication("connection/id", {
-      type: "headers",
-      headers: { Authorization: "Bearer secret" },
-    }),
-    connection,
-  );
   assert.deepEqual(await connections.startAuthorization("connection/id"), {
     authorizationId: "auth-id",
     authorizationUrl: "https://notion.example/authorize",
@@ -83,24 +67,6 @@ test("machine MCP connections use the connection routes", async () => {
   assert.deepEqual(requests, [
     { method: "GET", path: base },
     { method: "GET", path: item },
-    {
-      method: "POST",
-      path: base,
-      body: {
-        name: "notion",
-        description: "Company documents and notes",
-        url: "https://mcp.notion.com/mcp",
-        authentication: { type: "oauth" },
-      },
-    },
-    {
-      method: "PUT",
-      path: `${item}/authentication`,
-      body: {
-        type: "headers",
-        headers: { Authorization: "Bearer secret" },
-      },
-    },
     { method: "POST", path: `${item}/authorization` },
     { method: "DELETE", path: `${item}/authorization` },
     { method: "DELETE", path: item },

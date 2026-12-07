@@ -120,50 +120,54 @@ The command is Bash source. Pass untrusted text through `stdin` rather than inte
 
 ## Remote MCP connections
 
-### Connect a provider
+### Define custom providers on an account
 
-Editors can connect a machine to a provider. List the providers available to the signed-in user and let them choose one:
-
-```typescript
-const providers = await client.listMcpProviders();
-renderProviders(providers);
-
-async function connectProvider(providerId: string) {
-  const authorization =
-    await machine.mcpProviders.startAuthorization(providerId);
-  window.open(authorization.authorizationUrl, "_blank");
-}
-```
-
-Each provider has `id`, `name`, `description`, and `logoUrl`. The description explains which services it connects.
-
-After authorization consent, the backend creates the connections allowed by the granted permissions. Each one has the same `authentication.authorizationId`: the `authorizationId` returned by that start call.
-
-### Connect a custom server
-
-For a custom remote HTTPS MCP server, authentication is explicit: choose no authentication, supply HTTP headers, or choose OAuth.
+Account admins define custom remote HTTPS MCP providers once on the account. `account.mcpProviders.list()` returns existing providers alongside `oauthRedirectUri` and `oauthClientMetadataUrl` for pre-registered OAuth apps (such as Microsoft Entra ID) or CIMD:
 
 ```typescript
-const connection = await machine.mcpConnections.create({
-  name: "notion",
-  description: "Company documents and notes",
-  url: "https://mcp.notion.com/mcp",
-  authentication: { type: "oauth" },
+const account = client.account(accountId);
+const { providers, oauthRedirectUri } = await account.mcpProviders.list();
+
+const provider = await account.mcpProviders.create({
+  name: "Internal Tools",
+  defaultConnectionName: "internal",
+  description: "Internal tools and company knowledge base",
+  url: "https://mcp.example.com/mcp",
+  authentication: {
+    type: "oauth",
+    clientId: "oauth-client-id",
+    clientSecret: "oauth-client-secret",
+    scopes: ["api://example/mcp", "offline_access"],
+  },
 });
 
-const authorization = await machine.mcpConnections.startAuthorization(
-  connection.id,
-);
-window.open(authorization.authorizationUrl, "_blank");
+// Rotate an expiring client secret without disconnecting machines:
+await account.mcpProviders.update(provider.id, {
+  authentication: { type: "oauth", clientSecret: "new-secret" },
+});
 ```
 
-The optional `description` is limited to 160 characters after whitespace is collapsed and trimmed. Nonempty descriptions are returned on connections.
+### Connect a provider on a machine
 
-Supply the full HTTPS endpoint as `url` when creating a connection. Returned connections expose only `hostname` (for example, `mcp.notion.com`), never the full endpoint.
+Machine editors list built-in and account-defined providers available to a machine, then connect them:
+
+```typescript
+const providers = await machine.mcpProviders.list();
+
+// For OAuth providers:
+const authorization =
+  await machine.mcpProviders.startAuthorization(provider.id);
+window.open(authorization.authorizationUrl, "_blank");
+
+// For non-OAuth ("none" or "headers") account providers:
+const connection = await machine.mcpProviders.connect(provider.id);
+```
+
+After OAuth consent, the backend creates the connections allowed by the granted permissions. Each one has the same `authentication.authorizationId` returned by `startAuthorization()`.
 
 ### Watch for OAuth completion
 
-Whether you start OAuth for a provider or an existing connection, save the `authorizationId` returned alongside `authorizationUrl` and `expiresAt`. In the watched list, look for an OAuth connection with `authentication.authorized` set to `true` and a matching `authentication.authorizationId`. Starting again returns a new ID, so a previous consent won't match.
+Whether you start OAuth for a provider or re-authorize an existing connection (`machine.mcpConnections.startAuthorization(connectionId)`), save the `authorizationId` returned alongside `authorizationUrl` and `expiresAt`. In the watched list, look for an OAuth connection with `authentication.authorized` set to `true` and a matching `authentication.authorizationId`. Starting again returns a new ID, so a previous consent won't match.
 
 The watcher loads the list immediately and refreshes it after OAuth completion and other changes. There is no need to poll `get()`.
 
@@ -176,7 +180,7 @@ const stopWatching = machine.mcpConnections.watch((view) => {
 stopWatching();
 ```
 
-Connection summaries expose header names or OAuth authorization details, never stored header values, client secrets, or tokens. Use `replaceAuthentication()`, `clearAuthorization()`, or `remove()` to manage an existing connection.
+Connection summaries expose header names or OAuth authorization details, never stored header values, client secrets, or tokens. Use `clearAuthorization()` or `remove()` to manage an existing connection, or `account.mcpProviders.update()` to rotate credentials.
 
 ## Members and invites
 

@@ -24,7 +24,6 @@ import type {
   MachineCreation,
   MachineInvitePreview,
   MachineSummary,
-  McpProvider,
   RoolAccount,
   RoolClientConfig,
   RoolRequestTokens,
@@ -237,14 +236,6 @@ export class RoolClient {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(options),
     });
-  }
-
-  /** Providers available to the signed-in user. */
-  async listMcpProviders(): Promise<McpProvider[]> {
-    const result = await this.requestJson<{
-      providers: McpProvider[];
-    }>("/v2/mcp-providers");
-    return result.providers;
   }
 
   listMachines(): Promise<MachineSummary[]> {

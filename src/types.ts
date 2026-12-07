@@ -386,18 +386,62 @@ export interface MachineInvitePreview {
   inviterName: string | null;
 }
 
-export interface McpProvider {
+export type AccountMcpProviderAuthentication =
+  | { type: "none" }
+  | { type: "headers"; headers: Record<string, string> }
+  | { type: "oauth"; clientId?: string; clientSecret?: string; scopes?: string[] };
+
+export type AccountMcpProviderAuthenticationUpdate =
+  | { type: "none" }
+  | { type: "headers"; headers: Record<string, string> }
+  | { type: "oauth"; clientId?: string | null; clientSecret?: string | null; scopes?: string[] | null };
+
+export type AccountMcpProviderAuthenticationSummary =
+  | { type: "none" }
+  | { type: "headers"; headerNames: string[] }
+  | { type: "oauth"; clientId?: boolean; clientSecret?: boolean; scopes?: string[] };
+
+export interface AccountMcpProvider {
+  id: string;
+  name: string;
+  defaultConnectionName: string;
+  description: string;
+  hostname: string;
+  authentication: AccountMcpProviderAuthenticationSummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AccountMcpProviderList {
+  providers: AccountMcpProvider[];
+  oauthRedirectUri?: string;
+  oauthClientMetadataUrl?: string;
+}
+
+export interface CreateAccountMcpProvider {
+  name: string;
+  defaultConnectionName: string;
+  description?: string;
+  url: string;
+  authentication: AccountMcpProviderAuthentication;
+}
+
+export interface UpdateAccountMcpProvider {
+  name?: string;
+  description?: string;
+  authentication?: AccountMcpProviderAuthenticationUpdate;
+}
+
+export interface MachineMcpProvider {
   id: string;
   name: string;
   description: string;
-  logoUrl: string;
+  logoUrl?: string;
+  source: "builtin" | "account";
+  authenticationKind: "none" | "headers" | "oauth";
+  defaultConnectionName?: string;
+  hostname?: string;
 }
-
-export type McpConnectionAuthentication =
-  | { type: "none" }
-  | { type: "headers"; headers: Record<string, string> }
-  | { type: "oauth"; clientId?: never; clientSecret?: never }
-  | { type: "oauth"; clientId: string; clientSecret: string };
 
 export type McpConnectionAuthenticationSummary =
   | { type: "none" }
@@ -417,21 +461,11 @@ export interface McpConnection {
   description?: string;
   hostname: string;
   logoUrl?: string;
+  providerId?: string;
   authentication: McpConnectionAuthenticationSummary;
   createdAt: string;
   updatedAt: string;
 }
-
-export interface CreateCustomMcpConnection {
-  name: string;
-  /** Optional description, at most 160 characters after whitespace normalization. */
-  description?: string;
-  /** Full HTTPS endpoint URL. Responses expose only its hostname. */
-  url: string;
-  authentication: McpConnectionAuthentication;
-}
-
-export type CreateMcpConnection = CreateCustomMcpConnection;
 
 export interface McpAuthorization {
   /** Opaque identifier unique to this OAuth start, not the OAuth state. */

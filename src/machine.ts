@@ -25,7 +25,6 @@ import {
 } from "./structured.js";
 import type {
   CreateMachineInvite,
-  CreateMcpConnection,
   CreatedMachineInvite,
   MachineCheckpoint,
   MachineCreation,
@@ -34,6 +33,7 @@ import type {
   MachineInvite,
   MachineMember,
   MachineMemberRoleConfiguration,
+  MachineMcpProvider,
   MachineMeta,
   MachineSettings,
   MachineTheme,
@@ -42,7 +42,6 @@ import type {
   MachineSummary,
   McpAuthorization,
   McpConnection,
-  McpConnectionAuthentication,
   ModelCatalog,
   PendingMachineMember,
 } from "./types.js";
@@ -138,8 +137,12 @@ export interface MachineInvitesApi {
 }
 
 export interface MachineMcpProvidersApi {
-  /** Starts consent. Connections are created only after authorization completes. */
+  /** Built-in and account-defined MCP providers available to this machine. */
+  list(): Promise<MachineMcpProvider[]>;
+  /** Starts OAuth consent. Connections are created only after authorization completes. */
   startAuthorization(providerId: string): Promise<McpAuthorization>;
+  /** Connects a non-OAuth (none or headers) account provider directly to this machine. */
+  connect(providerId: string): Promise<McpConnection>;
 }
 
 export interface MachineMcpConnectionsView {
@@ -156,12 +159,7 @@ export interface MachineMcpConnectionsApi {
   list(): Promise<McpConnection[]>;
   watch(listener: MachineMcpConnectionsListener): () => void;
   get(connectionId: string): Promise<McpConnection>;
-  create(connection: CreateMcpConnection): Promise<McpConnection>;
   remove(connectionId: string): Promise<void>;
-  replaceAuthentication(
-    connectionId: string,
-    authentication: McpConnectionAuthentication,
-  ): Promise<McpConnection>;
   startAuthorization(connectionId: string): Promise<McpAuthorization>;
   clearAuthorization(connectionId: string): Promise<McpConnection>;
 }
@@ -561,9 +559,23 @@ class MachineMcpProvidersClient implements MachineMcpProvidersApi {
     private readonly transport: RoolMachineTransport,
   ) {}
 
+  async list(): Promise<MachineMcpProvider[]> {
+    const { providers } = await this.transport.requestJson<{ providers: MachineMcpProvider[] }>(
+      `${this.machinePath}/mcp-providers`,
+    );
+    return providers;
+  }
+
   startAuthorization(providerId: string): Promise<McpAuthorization> {
     return this.transport.requestJson(
       `${this.machinePath}/mcp-providers/${encodeURIComponent(providerId)}/authorization`,
+      { method: "POST" },
+    );
+  }
+
+  connect(providerId: string): Promise<McpConnection> {
+    return this.transport.requestJson(
+      `${this.machinePath}/mcp-providers/${encodeURIComponent(providerId)}/connect`,
       { method: "POST" },
     );
   }
@@ -599,32 +611,10 @@ class MachineMcpConnectionsClient implements MachineMcpConnectionsApi {
     return this.transport.requestJson(this.connectionPath(connectionId));
   }
 
-  create(connection: CreateMcpConnection): Promise<McpConnection> {
-    return this.transport.requestJson(this.path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(connection),
-    });
-  }
-
   async remove(connectionId: string): Promise<void> {
     await this.transport.request(this.connectionPath(connectionId), {
       method: "DELETE",
     });
-  }
-
-  replaceAuthentication(
-    connectionId: string,
-    authentication: McpConnectionAuthentication,
-  ): Promise<McpConnection> {
-    return this.transport.requestJson(
-      `${this.connectionPath(connectionId)}/authentication`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(authentication),
-      },
-    );
   }
 
   startAuthorization(connectionId: string): Promise<McpAuthorization> {

@@ -3,40 +3,13 @@ import { test } from "node:test";
 import {
   RoolClient,
   RoolProblem,
-  type CreateMcpConnection,
+  type AccountMcpProvider,
+  type AccountMcpProviderList,
+  type MachineMcpProvider,
   type MachineMcpProvidersApi,
   type McpAuthorization,
-  type McpProvider,
+  type McpConnection,
 } from "../src/index.js";
-
-const provider: McpProvider = {
-  id: "provider/id",
-  name: "Example",
-  description: "Connect your documents and calendar.",
-  logoUrl: "https://example.test/logo.png",
-};
-
-for (const [name, providers] of [
-  ["available providers", [provider]],
-  ["no available providers", []],
-  ["older backend with nested templates", [{ ...provider, templates: [{ id: "documents" }] }]],
-] as const) {
-  test(`lists ${name}`, async () => {
-    const client = new RoolClient({
-      apiUrl: "https://api.example.test",
-      fetch: async (input, init) => {
-        assert.equal(String(input), "https://api.example.test/v2/mcp-providers");
-        assert.equal(init?.method ?? "GET", "GET");
-        return Response.json({ providers });
-      },
-    });
-    const result: McpProvider[] = await client.listMcpProviders();
-    assert.deepEqual(
-      result.map(({ id, name, description, logoUrl }) => ({ id, name, description, logoUrl })),
-      providers.length ? [provider] : [],
-    );
-  });
-}
 
 test("provider authorization encodes IDs and does not create a connection first", async () => {
   const requests: Array<{ path: string; method: string; body: unknown }> = [];
@@ -53,7 +26,7 @@ test("provider authorization encodes IDs and does not create a connection first"
     },
   });
   const providers: MachineMcpProvidersApi = client.machine("machine/id").mcpProviders;
-  assert.deepEqual(await providers.startAuthorization(provider.id), authorization);
+  assert.deepEqual(await providers.startAuthorization("provider/id"), authorization);
   assert.deepEqual(requests, [{
     path: "/v2/machines/machine%2Fid/mcp-providers/provider%2Fid/authorization",
     method: "POST",
@@ -78,14 +51,97 @@ test("provider authorization preserves API errors", async () => {
   );
 });
 
-// Compiled by typecheck, never run: removed template APIs must not remain public.
-function checkPublicTypes(client: RoolClient, provider: McpProvider): void {
-  // @ts-expect-error Templates are internal to the backend.
-  provider.templates;
-  // @ts-expect-error The template listing method was removed in SDK 3.
-  client.listMcpConnectionTemplates();
-  // @ts-expect-error Connections can no longer be created by template ID.
-  const input: CreateMcpConnection = { templateId: "documents" };
-  void input;
+test("account MCP providers CRUD and machine provider list/connect", async () => {
+  const requests: Array<{ path: string; method: string; body: unknown }> = [];
+  const accountProvider: AccountMcpProvider = {
+    id: "p_Ab12Cd",
+    name: "Internal Tools",
+    defaultConnectionName: "internal",
+    description: "Team gateway",
+    hostname: "mcp.example.test",
+    authentication: { type: "oauth", clientId: true, clientSecret: true, scopes: ["api://example/mcp", "offline_access"] },
+    createdAt: "2026-12-07T00:00:00.000Z",
+    updatedAt: "2026-12-07T00:00:00.000Z",
+  };
+  const providerList: AccountMcpProviderList = {
+    providers: [accountProvider],
+    oauthRedirectUri: "https://api.example.test/mcp/oauth/callback",
+    oauthClientMetadataUrl: "https://api.example.test/mcp/oauth/client-metadata.json",
+  };
+  const machineProvider: MachineMcpProvider = {
+    id: "p_Ab12Cd",
+    name: "Internal Tools",
+    description: "Team gateway",
+    source: "account",
+    authenticationKind: "oauth",
+    defaultConnectionName: "internal",
+    hostname: "mcp.example.test",
+  };
+  const connection: McpConnection = {
+    id: "conn-1",
+    name: "internal",
+    hostname: "mcp.example.test",
+    providerId: "p_Ab12Cd",
+    authentication: { type: "none" },
+    createdAt: "2026-12-07T00:00:00.000Z",
+    updatedAt: "2026-12-07T00:00:00.000Z",
+  };
+
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ path, method, body });
+      if (path === "/v2/accounts/acct%2F1/mcp-providers" && method === "GET") return Response.json(providerList);
+      if (path === "/v2/accounts/acct%2F1/mcp-providers" && method === "POST") return Response.json(accountProvider, { status: 201 });
+      if (path === "/v2/accounts/acct%2F1/mcp-providers/p_Ab12Cd" && method === "PATCH") return Response.json(accountProvider);
+      if (path === "/v2/accounts/acct%2F1/mcp-providers/p_Ab12Cd" && method === "DELETE") return new Response(null, { status: 204 });
+      if (path === "/v2/machines/m%2F1/mcp-providers" && method === "GET") return Response.json({ providers: [machineProvider] });
+      if (path === "/v2/machines/m%2F1/mcp-providers/p_Ab12Cd/connect" && method === "POST") return Response.json(connection, { status: 201 });
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    },
+  });
+
+  const acctProviders = client.account("acct/1").mcpProviders;
+  assert.deepEqual(await acctProviders.list(), providerList);
+  assert.deepEqual(
+    await acctProviders.create({
+      name: "Internal Tools",
+      defaultConnectionName: "internal",
+      url: "https://mcp.example.test/mcp",
+      authentication: { type: "oauth", clientId: "oauth-app-id", scopes: ["api://example/mcp", "offline_access"] },
+    }),
+    accountProvider,
+  );
+  assert.deepEqual(
+    await acctProviders.update("p_Ab12Cd", { authentication: { type: "oauth", clientSecret: "rotated" } }),
+    accountProvider,
+  );
+  await acctProviders.remove("p_Ab12Cd");
+
+  const machineProviders = client.machine("m/1").mcpProviders;
+  assert.deepEqual(await machineProviders.list(), [machineProvider]);
+  assert.deepEqual(await machineProviders.connect("p_Ab12Cd"), connection);
+
+  assert.deepEqual(requests.map(({ method, path }) => `${method} ${path}`), [
+    "GET /v2/accounts/acct%2F1/mcp-providers",
+    "POST /v2/accounts/acct%2F1/mcp-providers",
+    "PATCH /v2/accounts/acct%2F1/mcp-providers/p_Ab12Cd",
+    "DELETE /v2/accounts/acct%2F1/mcp-providers/p_Ab12Cd",
+    "GET /v2/machines/m%2F1/mcp-providers",
+    "POST /v2/machines/m%2F1/mcp-providers/p_Ab12Cd/connect",
+  ]);
+});
+
+// Compiled by typecheck, never run: legacy standalone and global MCP APIs must not remain in v6.
+function checkRemovedLegacyApis(client: RoolClient): void {
+  // @ts-expect-error Replaced in v6 by machine.mcpProviders.list() and account.mcpProviders.list().
+  client.listMcpProviders();
+  // @ts-expect-error Standalone machine connection creation was removed in v6; use account.mcpProviders.
+  client.machine("m").mcpConnections.create({});
+  // @ts-expect-error Per-connection auth replacement was removed in v6; update the account provider instead.
+  client.machine("m").mcpConnections.replaceAuthentication("c", {});
 }
-void checkPublicTypes;
+void checkRemovedLegacyApis;

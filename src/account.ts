@@ -1,4 +1,5 @@
 import { AccountApiTokensClient, type AccountApiTokensApi } from "./api-tokens.js";
+import { AccountMcpProvidersClient, type AccountMcpProvidersApi } from "./mcp-providers.js";
 import type {
   AccountInvite,
   AccountMachine,
@@ -49,6 +50,7 @@ export class RoolAccountApi {
   readonly invites: AccountInvitesApi;
   readonly machineImages: AccountMachineImagesApi;
   readonly apiTokens: AccountApiTokensApi;
+  readonly mcpProviders: AccountMcpProvidersApi;
   private readonly path: string;
 
   constructor(
@@ -61,6 +63,7 @@ export class RoolAccountApi {
     this.invites = new AccountInvitesClient(this.path, transport);
     this.machineImages = new AccountMachineImagesClient(id, this.path, transport);
     this.apiTokens = new AccountApiTokensClient(this.id, this.path, transport);
+    this.mcpProviders = new AccountMcpProvidersClient(this.id, this.path, transport);
   }
 
   get(): Promise<RoolAccount> {

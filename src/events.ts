@@ -11,6 +11,7 @@ export type RoolUserEvent =
   | { type: "email_access_changed"; timestamp: number }
   | { type: "user_app_data_changed"; timestamp: number }
   | { type: "providers_changed"; accountId: string; timestamp: number }
+  | { type: "mcp_providers_changed"; accountId: string; timestamp: number }
   | { type: "machines_changed"; machineId: string; timestamp: number }
   | { type: "machine_members_changed"; machineId: string; timestamp: number }
   | { type: "mcp_connections_changed"; machineId: string; timestamp: number }
