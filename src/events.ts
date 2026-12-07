@@ -199,6 +199,7 @@ function parseSyncEvent(value: unknown): RoolUserEvent | null {
     case "email_access_changed":
     case "user_app_data_changed":
     case "providers_changed":
+    case "mcp_providers_changed":
     case "machines_changed":
     case "machine_members_changed":
     case "mcp_connections_changed":
@@ -212,7 +213,7 @@ function parseSyncEvent(value: unknown): RoolUserEvent | null {
     return { type: value.type, message: value.message, timestamp: value.timestamp };
   }
   if (
-    (value.type === "account_changed" || value.type === "providers_changed" || value.type === "api_tokens_changed") &&
+    (value.type === "account_changed" || value.type === "providers_changed" || value.type === "mcp_providers_changed" || value.type === "api_tokens_changed") &&
     typeof value.accountId === "string"
   ) {
     return {

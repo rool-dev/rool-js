@@ -29,6 +29,7 @@ test("empty polls and network retries do not emit extra resyncs", async () => {
           { type: "email_access_changed", timestamp: 2 },
           { type: "user_app_data_changed", timestamp: 3 },
           { type: "providers_changed", accountId: "account-1", timestamp: 3 },
+          { type: "mcp_providers_changed", accountId: "account-1", timestamp: 3 },
           {
             type: "machines_changed",
             machineId: "machine-1",
@@ -60,7 +61,7 @@ test("empty polls and network retries do not emit extra resyncs", async () => {
   const complete = new Promise<void>((resolve) => {
     const unsubscribe = events.subscribe((event) => {
       received.push(event);
-      if (received.length === 10) {
+      if (received.length === 11) {
         unsubscribe();
         resolve();
       }
@@ -82,6 +83,7 @@ test("empty polls and network retries do not emit extra resyncs", async () => {
     { type: "email_access_changed", timestamp: 2 },
     { type: "user_app_data_changed", timestamp: 3 },
     { type: "providers_changed", accountId: "account-1", timestamp: 3 },
+    { type: "mcp_providers_changed", accountId: "account-1", timestamp: 3 },
     { type: "machines_changed", machineId: "machine-1", timestamp: 4 },
     {
       type: "machine_members_changed",
