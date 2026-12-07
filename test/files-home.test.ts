@@ -12,7 +12,6 @@ function entry(path: MachineFilePath, directory = false, etag = "v1"): string {
 <d:displayname>${path.split("/").at(-1) || "Machine"}</d:displayname><d:getetag>${etag}</d:getetag>
 <d:creationdate>2026-11-30T00:00:00Z</d:creationdate><d:getlastmodified>Mon, 30 Nov 2026 00:00:00 GMT</d:getlastmodified>
 <d:resourcetype>${directory ? "<d:collection/>" : ""}</d:resourcetype><d:getcontentlength>5</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype>
-<r:access><r:current-user><r:read/><r:write/></r:current-user><r:readable-by><r:resource-owner/></r:readable-by><r:writable-by><r:resource-owner/></r:writable-by></r:access>
 </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
 }
 

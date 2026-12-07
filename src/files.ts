@@ -5,15 +5,6 @@ export type MachineFilePath = `/${string}`;
 export type MachineFileRange =
   { start: number; end?: number } | { suffixLength: number };
 
-export type MachineFileAccessAudience =
-  "resource-owner" | "machine-editors" | "machine-members";
-
-export interface MachineFileAccess {
-  currentUser: { read: boolean; write: boolean };
-  readableBy: MachineFileAccessAudience[];
-  writableBy: MachineFileAccessAudience[];
-}
-
 interface MachineFileInfoBase {
   path: MachineFilePath;
   name: string;
@@ -21,7 +12,6 @@ interface MachineFileInfoBase {
   createdAt: string;
   lastModified: string;
   ownerId?: string;
-  access: MachineFileAccess;
 }
 
 export type MachineFileInfo =
@@ -229,8 +219,7 @@ const FILE_PROPERTIES = `
     <d:getetag/>
     <d:getlastmodified/>
     <d:resourcetype/>
-    <r:owner-id xmlns:r="urn:rool:dav"/>
-    <r:access xmlns:r="urn:rool:dav"/>`;
+    <r:owner-id xmlns:r="urn:rool:dav"/>`;
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
   <d:prop>${FILE_PROPERTIES}
@@ -874,7 +863,6 @@ function fileInfoFromResponse(
     createdAt: requiredXmlText(responseXml, "creationdate"),
     lastModified: requiredXmlText(responseXml, "getlastmodified"),
     ownerId: optionalXmlText(responseXml, "owner-id"),
-    access: fileAccessFromResponse(responseXml),
   };
   const resourceType = requiredXmlElement(responseXml, "resourcetype");
   if (hasXmlElement(resourceType, "collection")) {
@@ -891,31 +879,6 @@ function fileInfoFromResponse(
     kind: "file",
     size,
     contentType: requiredXmlText(responseXml, "getcontenttype"),
-  };
-}
-
-const ACCESS_AUDIENCES: readonly MachineFileAccessAudience[] = [
-  "resource-owner",
-  "machine-editors",
-  "machine-members",
-];
-
-function fileAccessFromResponse(responseXml: string): MachineFileAccess {
-  const accessXml = requiredXmlElement(responseXml, "access");
-  const currentUserXml = requiredXmlElement(accessXml, "current-user");
-  const readableByXml = requiredXmlElement(accessXml, "readable-by");
-  const writableByXml = requiredXmlElement(accessXml, "writable-by");
-  return {
-    currentUser: {
-      read: hasXmlElement(currentUserXml, "read"),
-      write: hasXmlElement(currentUserXml, "write"),
-    },
-    readableBy: ACCESS_AUDIENCES.filter((audience) =>
-      hasXmlElement(readableByXml, audience),
-    ),
-    writableBy: ACCESS_AUDIENCES.filter((audience) =>
-      hasXmlElement(writableByXml, audience),
-    ),
   };
 }
 

@@ -4,7 +4,7 @@ import { FileWatches, type FileDepth, type SyncReport } from "../src/file-watch.
 import { RoolFileError, type MachineFileInfo, type MachineFilePath } from "../src/files.js";
 
 function info(path: MachineFilePath, directory = false, etag = "v1"): MachineFileInfo {
-  const base = { path, name: path.split("/").at(-1) || "Machine", etag, createdAt: "", lastModified: "", access: { currentUser: { read: true, write: true }, readableBy: [], writableBy: [] } };
+  const base = { path, name: path.split("/").at(-1) || "Machine", etag, createdAt: "", lastModified: "" };
   return directory ? { ...base, kind: "directory" } : { ...base, kind: "file", size: 1, contentType: "text/plain" };
 }
 async function until(predicate: () => boolean): Promise<void> {

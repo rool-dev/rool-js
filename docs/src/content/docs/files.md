@@ -12,7 +12,7 @@ title: Files
 
 `machine.files` supports reading, writing, listing, inspecting, moving, copying, and deleting files and directories. `read()` returns a standard `Response`, so the body can be consumed as text, JSON, bytes, or a stream. `write()` accepts fetch-compatible bodies and returns the new file metadata. Set `createParents: true` when writing into new `/rool-drive` folders.
 
-File metadata includes its kind, ETag, dates, content type and size where applicable, and the current access rules. For disk usage against the plan, use [`machine.getStorage()`](/machines-and-sharing/).
+File metadata includes its kind, ETag, dates, and content type and size where applicable. For disk usage against the plan, use [`machine.getStorage()`](/machines-and-sharing/).
 
 ETags prevent accidental overwrites when users, apps, or the agent edit the same file:
 

@@ -69,8 +69,6 @@ export type {
 } from "./events.js";
 export type {
   MachineDirectoryCreateOptions,
-  MachineFileAccess,
-  MachineFileAccessAudience,
   MachineFileCapabilities,
   MachineFileCopyOptions,
   MachineFileDeleteMultipleOptions,

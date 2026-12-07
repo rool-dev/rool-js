@@ -50,11 +50,6 @@ function fileResponse(): Response {
       <d:getetag>&quot;created&quot;</d:getetag>
       <d:getlastmodified>Sun, 16 Aug 2026 10:00:00 GMT</d:getlastmodified>
       <d:resourcetype/>
-      <r:access xmlns:r="urn:rool:dav">
-        <r:current-user><r:read/><r:write/></r:current-user>
-        <r:readable-by><r:machine-members/></r:readable-by>
-        <r:writable-by><r:machine-editors/></r:writable-by>
-      </r:access>
     </d:prop></d:propstat>
   </d:response>
 </d:multistatus>`,
