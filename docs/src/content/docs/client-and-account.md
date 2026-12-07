@@ -40,6 +40,7 @@ The signed-in person is a **user**. What pays, and on which plan, is an **accoun
 - **Home account:** every user has one, among the accounts they are a member of. It is the one created at signup until they choose another with `account(id).makeHome()`. An account with no subscription is on Standard while it is someone's home.
 - **Name:** an account's `name` is null until it first invites someone. `invites.create()` then names it after the inviter, as in "Anna's team", unless `rename()` named it first. An account with no name therefore has one member and is theirs alone.
 - **Balances:** credits (`balanceCredits`, 1,000 to the dollar) pay for AI. Dollars (`balanceUsd`) pay machine rent and refill the credits when they run low.
+- **Data Processing Agreement:** `dpa` is null unless Rool's DPA covers the account. Otherwise `since` says from when and `basis` why: `plan` for a business plan, `grant` for cover Rool gave by hand. `until` is null while the cover lasts; an account that leaves its business plan stays covered until then.
 
 ### Loading state
 
@@ -96,11 +97,12 @@ An address has `id`, `email`, `createdAt`, `confirmedAt` and `expiresAt`, with d
 `getPricing()` returns what Rool sells, for the caller's market. It is public, so a website can show the same prices without signing in. It changes without an app release, so read plan numbers, prices and product ids from it instead of hardcoding them.
 
 - `market`: how the caller buys. The server picks it from their platform, country and any Stripe subscription they have: `stripe` sells on the web in its `currency`, `apple` through the App Store. Prices are present even where the caller may not buy. `subscriptions`, `dollars` and `teams` say what they may; where one is false, show the price and replace the button with "not available in your country".
-- `plans`: the plans an account may be on, cheapest first. Match an account's `plan` to a plan's `id` and show the server's `name`.
-  - `subscription` carries the web `price` or the `appleProductId`, whose localized price comes from StoreKit. It is null for a plan that is not bought.
+- `plans`: the consumer plans, cheapest first. Match an account's `plan` to a plan's `id`, here or in `businessPlans`, and show the server's `name`.
+  - `subscription` carries the web `price` or the `appleProductId`, whose localized price comes from StoreKit. It is null for a plan that is not bought. Where `taxOnTop` is true, tax is added to the price at checkout; otherwise the price includes it.
   - `upgrades` are the plans to offer its subscribers. Stepping down goes through the store's subscription management.
-  - `credits` is the start balance, the hourly refill and the cap the refill stops at.
+  - `credits` is the start balance, the hourly refill and the cap the refill stops at. A plan with `monthly` credits has no hourly refill: each paid month raises the credits to that amount, and credits left from the month before are not added on top.
   - `freeMachines` is how many machines the plan gives and what each has: hardware, disk and the three features.
+- `businessPlans`: the business plans, in the same shape and apart from `plans`, so that a client showing only `plans` offers the consumer plans alone. They come with Rool's Data Processing Agreement and are sold on the web. An account on any consumer plan may buy one that has a `subscription`.
 - `noPlan`: an account whose `plan` is `team` or `none` has no plan. It gets no hourly refill and no new free machines. `creditCap` is how far its dollars refill its credits.
 - `machineTypes`: the types a rented machine may have, with the monthly rent in dollars.
 - `dollars`: the top-up range, when and by how much dollars refill the credits, how many days of rent the balance may go below zero, and `usdPerCredit`.
