@@ -9,7 +9,7 @@ import type {
   CreateAccountInvite,
   CreatedAccountInvite,
   MachineInviteRole,
-  MachineSummary,
+  MachineCreationResult,
   Providers,
   RoolAccount,
 } from "./types.js";
@@ -32,8 +32,9 @@ export type AccountListener = (view: AccountView) => void;
 export interface AccountMachinesApi {
   /** Every machine the account pays for, members or not. Admins only. */
   list(): Promise<AccountMachine[]>;
-  /** Create a machine paid for by this account. Admins only. */
-  create(settings: AccountMachineCreation): Promise<MachineSummary>;
+  /** Create a machine paid for by this account. Requires account.machines.create.
+   * API tokens need separate machine grants, for example target: "machines_created_by_token". */
+  create(settings: AccountMachineCreation): Promise<MachineCreationResult>;
 }
 
 export interface AccountProvidersView {
@@ -191,7 +192,7 @@ class AccountMachinesClient implements AccountMachinesApi {
     return machines;
   }
 
-  create(settings: AccountMachineCreation): Promise<MachineSummary> {
+  create(settings: AccountMachineCreation): Promise<MachineCreationResult> {
     return this.transport.requestJson(
       "/v2/machines",
       jsonRequest("POST", { ...settings, accountId: this.accountId }),

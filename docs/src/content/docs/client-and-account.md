@@ -33,6 +33,85 @@ To complete sign-in:
 
 `setPassword()` changes the password and signs this client out on success. `requestEmailChange(newEmail)` sends a confirmation email. Both need an authenticated session.
 
+## API tokens for integrations
+
+Use `new RoolClient({ apiToken })` for unattended calls. A token belongs to one
+account and only has its explicitly granted actions. Creating, editing and
+revoking tokens requires a human-authenticated client.
+
+For CI, issue a token that can create machines and operate only on machines it
+creates:
+
+```ts
+const issued = await human.account(accountId).apiTokens.create({
+  name: "Overlay CI",
+  grants: [
+    { target: "account", machineId: null, actions: ["account.machines.create"] },
+    {
+      target: "machines_created_by_token",
+      machineId: null,
+      actions: [
+        "machine.read", "machine.files.read", "machine.files.write", "machine.exec",
+        "machine.agents.read", "machine.agents.write", "machine.ai.run", "machine.delete",
+      ],
+    },
+  ],
+});
+// Store issued.token in CI's secret store, it is returned only at creation.
+```
+
+In the CI job:
+
+```ts
+const ci = new RoolClient({ apiToken: process.env.ROOL_API_TOKEN! });
+const created = await ci.account(accountId).machines.create({
+  name: "Overlay test",
+  machineImageId,
+});
+const machine = ci.machine(created.id);
+try {
+  const agent = await machine.agent("rool");
+  const conversation = await agent.prompt("Verify the installed tooling.");
+  await conversation.follow();
+} finally {
+  await machine.delete();
+}
+```
+
+`machines_created_by_token` means this exact token's machines, not its creator's or
+another CI token's machines. No separate self-grant request is needed. The
+machine and AI usage are paid by the token's account. Creation requires the
+token's own execution identity, so leave `useCreatorUid` false.
+
+Creation always returns an ID. Without `machine.read`, it returns only
+`{ id }`; otherwise it includes the machine summary. Revoking or deleting a
+token does not delete its machines: arrange admin cleanup for abandoned jobs.
+
+For an existing machine, use `target: "machine"` and provide its `machineId`:
+
+- Article uploader: `machine.files.read` and `machine.files.write`, no AI or exec.
+  DAV currently requires read permission even for uploads.
+- Messaging: `machine.agents.read`, `machine.agents.write`, `machine.ai.run`,
+  plus `machine.read` for SDK discovery. Enable `useCreatorUid` if prompts
+  should execute as you. Direct file writes and exec remain denied without
+  their actions, but the agent itself has your guest permissions. Messages
+  still identify the API token.
+- Company drive reader: `machine.files.read`, no AI, exec or writes.
+- Configured MCP worker: `machine.exec` and `machine.connections.use` for
+  guest MCP commands, plus file read/write and connector read actions as needed.
+  Connector setup still requires a human.
+
+An account admin can issue a credential for a machine without joining it.
+Keep `useCreatorUid` false for that case. The token grants access, not membership
+for the person holding its secret.
+
+Use `apiTokens.getGrantableActions({ target: "machines_created_by_token" })` to discover
+eligible actions. Supply the latest `revision` when editing grants or revoking
+a token. Use `target: "account"` for account actions and `target: "all_machines"`
+for machine actions on every machine in the account. These and
+`machines_created_by_token` require `machineId: null`. Matching machine grants
+combine. Every grant and discovery request must specify a target.
+
 ## Users and accounts
 
 The signed-in person is a **user**. What pays, and on which plan, is an **account**.

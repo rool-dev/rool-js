@@ -74,6 +74,7 @@ async function main(): Promise<void> {
   const created = machineCleanup.track(
     await client.account(home.id).machines.create({ name: `SDK machine image ${Date.now()}` }),
   );
+  assert("machineImage" in created);
   assert.equal(created.machineImage, null);
   const state = await client.machine(created.id).machineImage.get();
   assert.equal(state.machineImage, null);

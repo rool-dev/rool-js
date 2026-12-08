@@ -12,7 +12,7 @@ const token: ApiToken = {
   revoked: false,
   useCreatorUid: false,
   revision: "revision",
-  grants: [{ machineId: "machine", actions: ["machine.exec"] }],
+  grants: [{ target: "machine" as const, machineId: "machine", actions: ["machine.exec"] }],
 };
 
 test("account API tokens use collection and item routes without caching secrets", async () => {

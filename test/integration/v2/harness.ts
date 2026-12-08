@@ -48,7 +48,9 @@ export async function createHomeMachine(
 ): Promise<MachineSummary> {
   const home = (await client.listAccounts()).find((account) => account.home);
   assert(home, "Signed-in user must have a home account");
-  return client.account(home.id).machines.create(settings);
+  const created = await client.account(home.id).machines.create(settings);
+  assert("name" in created, "Human creation returns a machine summary");
+  return created;
 }
 
 export class MachineCleanup {

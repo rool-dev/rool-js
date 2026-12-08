@@ -21,11 +21,11 @@ test("local machine operations enforce API token grants and guest identities", {
       siblingId = (await human.account(created.accountId).machines.create({ name: `SDK token scope ${Date.now()}` })).id;
       createdSibling = true;
     }
-    const full = await management.create({ name: "Machine smoke", grants: [{ machineId: created.id, actions: [
+    const full = await management.create({ name: "Machine smoke", grants: [{ target: "machine" as const, machineId: created.id, actions: [
       "machine.read", "machine.files.read", "machine.files.write", "machine.exec", "machine.checkpoints.read", "machine.invites",
     ] }] });
     ids.push(full.id);
-    const readOnly = await management.create({ name: "Read-only smoke", grants: [{ machineId: created.id, actions: ["machine.read", "machine.files.read"] }] });
+    const readOnly = await management.create({ name: "Read-only smoke", grants: [{ target: "machine" as const, machineId: created.id, actions: ["machine.read", "machine.files.read"] }] });
     ids.push(readOnly.id);
     const client = new RoolClient({ apiUrl, apiToken: full.token });
     const machine = client.machine(created.id);

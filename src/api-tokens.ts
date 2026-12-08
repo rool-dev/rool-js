@@ -6,7 +6,11 @@ export interface GrantableAction {
   description: string;
 }
 
+export type ApiTokenGrantTarget = "account" | "machine" | "all_machines" | "machines_created_by_token";
+
 export interface ApiTokenGrant {
+  /** Account actions, one machine, all account machines, or only machines this token creates. */
+  target: ApiTokenGrantTarget;
   machineId: string | null;
   actions: string[];
 }
@@ -63,9 +67,9 @@ export interface ApiTokensView {
 export type ApiTokensListener = (view: ApiTokensView) => void;
 
 export interface AccountApiTokensApi {
-  /** Actions a signed-in person may grant to a token, account-wide or for one machine.
+  /** Actions a signed-in person may grant to a token for the selected target.
    * Requires human authentication, not an API token. */
-  getGrantableActions(options?: { machineId?: string }): Promise<GrantableAction[]>;
+  getGrantableActions(options: { machineId?: string; target: ApiTokenGrantTarget }): Promise<GrantableAction[]>;
   watch(listener: ApiTokensListener): () => void;
   list(): Promise<ApiToken[]>;
   get(tokenId: string): Promise<ApiToken>;
@@ -97,8 +101,11 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
     );
   }
 
-  async getGrantableActions(options: { machineId?: string } = {}): Promise<GrantableAction[]> {
-    const query = options.machineId === undefined ? "" : `?${new URLSearchParams({ machineId: options.machineId })}`;
+  async getGrantableActions(options: { machineId?: string; target: ApiTokenGrantTarget }): Promise<GrantableAction[]> {
+    const params = new URLSearchParams();
+    if (options.machineId !== undefined) params.set("machineId", options.machineId);
+    params.set("target", options.target);
+    const query = params.size ? `?${params}` : "";
     const { actions } = await this.transport.requestJson<{ actions: GrantableAction[] }>(`${this.accountPath}/grantable-actions${query}`);
     return actions;
   }
