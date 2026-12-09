@@ -24,7 +24,7 @@ const normalConversationId = `sdk-conversation-${Date.now()}`;
 const cancelledConversationId = `sdk-cancel-${Date.now()}`;
 let runPosts = 0;
 let runStreams = 0;
-let runDeletes = 0;
+let runStops = 0;
 let cancellationFollowStarted = () => {};
 const cancellationFollowReady = new Promise<void>((resolve) => {
   cancellationFollowStarted = resolve;
@@ -38,12 +38,13 @@ const observingFetch: typeof fetch = async (input, init) => {
     url.pathname,
   );
   const response = await checkedFetch(input, init);
+  if (url.pathname.endsWith("/exec") && JSON.parse(String(init?.body)).command.includes("'stop'")) runStops++;
   if (!isRun) return response;
 
   if (init?.method === "POST") {
     runPosts++;
   } else if (init?.method === "DELETE") {
-    runDeletes++;
+    assert.fail("SDK cancellation must use exec");
   } else if (response.status === 200) {
     assert(
       response.headers.get("Content-Type")?.startsWith("application/x-ndjson"),
@@ -401,7 +402,7 @@ async function main(): Promise<void> {
 
   assert.equal(runPosts, 12);
   assert.equal(runStreams, 10);
-  assert.equal(runDeletes, 2);
+  assert.equal(runStops, 2);
 
   console.log("\n✅ SDK conversation route smoke tests passed.");
 }

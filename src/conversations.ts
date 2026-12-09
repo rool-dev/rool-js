@@ -1,6 +1,8 @@
 import type { RoolClientEvent } from "./events.js";
 import type { MachineFilePath } from "./files.js";
 import { throwProblemResponse } from "./problem.js";
+import { runRoolLlm } from "./rool-llm.js";
+import type { RoolMachine } from "./machine.js";
 import { jsonRequest } from "./transport.js";
 
 export type MachineAssistantFinish =
@@ -102,6 +104,7 @@ export interface MachineAgent {
   readonly id: string;
   readonly machineId: string;
   conversation(id: string): MachineConversation;
+  /** Create or replace a conversation. */
   createConversation(options?: MachineConversationCreateOptions): Promise<MachineConversation>;
   listConversations(options?: ConversationRequestOptions): Promise<MachineConversationSummary[]>;
   /** Create a conversation and return it when its first prompt is accepted. */
@@ -132,11 +135,13 @@ export interface MachineConversation {
   readonly id: string;
   readonly agentId: string;
   readonly machineId: string;
+  /** Read metadata and turns. */
   get(
     options?: ConversationRequestOptions,
   ): Promise<MachineConversationState | undefined>;
   listTurns(options?: ConversationRequestOptions): Promise<MachineConversationTurn[]>;
   watch(listener: MachineConversationListener): () => void;
+  /** Create or replace metadata. */
   replace(
     metadata: MachineConversationMetadataInput,
     options?: ConversationRequestOptions,
@@ -153,8 +158,11 @@ export interface MachineConversation {
     options?: MachineConversationPromptOptions,
   ): Promise<void>;
   follow(options?: MachineConversationFollowOptions): Promise<boolean>;
+  /** Ask the current run to stop. */
   cancel(options?: MachineConversationCancelOptions): Promise<boolean>;
+  /** Rename while retaining visibility. */
   rename(name: string | null, options?: ConversationRequestOptions): Promise<void>;
+  /** Delete the conversation and end its run. */
   delete(options?: ConversationRequestOptions): Promise<void>;
 }
 
@@ -171,8 +179,6 @@ interface ConversationTransport {
 type ConversationCollection = {
   conversations: Record<string, MachineConversationMetadata>;
 };
-
-type ConversationInstructions = { instructions: string };
 
 type TurnUpdate = {
   turns: MachineConversationTurn[];
@@ -197,6 +203,7 @@ export class MachineConversations implements MachineAgent {
     machinePath: string,
     readonly id: string,
     private readonly transport: ConversationTransport,
+    private readonly exec: RoolMachine["exec"],
   ) {
     this.collectionPath = `${machinePath}/agents/${encodeURIComponent(id)}/conversations`;
   }
@@ -250,14 +257,14 @@ export class MachineConversations implements MachineAgent {
     conversationId: string,
     options: ConversationRequestOptions,
   ): Promise<MachineConversationState | undefined> {
-    const response = await this.transport.request(
-      this.conversationPath(conversationId),
-      { signal: options.signal },
-      true,
-    );
-    if (response.status === 404) return undefined;
-    if (!response.ok) await throwProblemResponse(response);
-    const metadata = (await response.json()) as MachineConversationMetadata;
+    let metadata: MachineConversationMetadata | undefined;
+    try {
+      metadata = await this.readMetadata(conversationId, options);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && (error.code === "conversation_not_found" || error.code === "agent_not_found")) return undefined;
+      throw error;
+    }
+    if (!metadata) return undefined;
     const update = await this.readTurnUpdate(
       conversationId,
       undefined,
@@ -295,27 +302,43 @@ export class MachineConversations implements MachineAgent {
     return this.transport.subscribeEvents(listener);
   }
 
-  replaceConversation(
+  private async readMetadata(
+    conversationId: string,
+    options: ConversationRequestOptions,
+  ): Promise<MachineConversationMetadata | undefined> {
+    const output = await runRoolLlm(this.exec, ["list", conversationId, "-agent", this.id], options);
+    const result: unknown = JSON.parse(output);
+    if (!isObject(result) || !isObject(result.conversations)) throw new Error("Conversation list returned invalid JSON");
+    if (!Object.hasOwn(result.conversations, conversationId)) return undefined;
+    const metadata = result.conversations[conversationId];
+    if (!isConversationMetadata(metadata)) throw new Error("Conversation metadata returned invalid JSON");
+    return metadata;
+  }
+
+  async replaceConversation(
     conversationId: string,
     metadata: MachineConversationMetadataInput,
     options: ConversationRequestOptions = {},
   ): Promise<MachineConversationMetadata> {
     validateMetadata(metadata);
-    return this.transport.requestJson(
-      this.conversationPath(conversationId),
-      jsonRequest("PUT", metadata, options.signal),
-    );
+    try {
+      await runRoolLlm(this.exec, ["new", this.id, "-id", conversationId,
+        ...(metadata.name ? ["-name", metadata.name] : []), ...(metadata.visibility === "shared" ? ["-shared"] : [])], options);
+    } catch (error) {
+      if (!(error instanceof Error) || !("code" in error) || error.code !== "conversation_exists") throw error;
+      await runRoolLlm(this.exec, ["set", conversationId, "-agent", this.id, "name", "-"], { signal: options.signal, stdin: metadata.name ?? "" });
+      await runRoolLlm(this.exec, [metadata.visibility === "shared" ? "share" : "unshare", conversationId, "-agent", this.id], options);
+    }
+    const result = await this.readMetadata(conversationId, options);
+    if (!result) throw new Error(`Conversation ${conversationId} is unavailable`);
+    return result;
   }
 
   async getConversationInstructions(
     conversationId: string,
     options: ConversationRequestOptions = {},
   ): Promise<string> {
-    const result = await this.transport.requestJson<ConversationInstructions>(
-      `${this.conversationPath(conversationId)}/instructions`,
-      { signal: options.signal },
-    );
-    return result.instructions;
+    return (await runRoolLlm(this.exec, ["get", conversationId, "-agent", this.id, "instructions"], options)).trim();
   }
 
   async replaceConversationInstructions(
@@ -324,21 +347,15 @@ export class MachineConversations implements MachineAgent {
     options: ConversationRequestOptions = {},
   ): Promise<string> {
     validateInstructions(instructions);
-    const result = await this.transport.requestJson<ConversationInstructions>(
-      `${this.conversationPath(conversationId)}/instructions`,
-      jsonRequest("PUT", { instructions }, options.signal),
-    );
-    return result.instructions;
+    await runRoolLlm(this.exec, ["set", conversationId, "-agent", this.id, "instructions", "-"], { signal: options.signal, stdin: instructions });
+    return instructions.trim();
   }
 
   async deleteConversation(
     conversationId: string,
     options: ConversationRequestOptions = {},
   ): Promise<void> {
-    await this.transport.request(
-      this.conversationPath(conversationId),
-      { method: "DELETE", signal: options.signal },
-    );
+    await runRoolLlm(this.exec, ["delete", conversationId, "-agent", this.id], options);
     this.conversations.delete(conversationId);
   }
 
@@ -406,14 +423,13 @@ export class MachineConversations implements MachineAgent {
     conversationId: string,
     options: ConversationRequestOptions = {},
   ): Promise<boolean> {
-    const response = await this.transport.request(
-      `${this.conversationPath(conversationId)}/run`,
-      { method: "DELETE", signal: options.signal },
-      true,
-    );
-    if (response.status === 404) return false;
-    if (!response.ok) await throwProblemResponse(response);
-    return true;
+    try {
+      const output = await runRoolLlm(this.exec, ["stop", conversationId, "-agent", this.id], options);
+      return output.includes("requested");
+    } catch (error) {
+      if (error instanceof Error && "code" in error && (error.code === "conversation_not_found" || error.code === "agent_not_found" || error.code === "run_not_found")) return false;
+      throw error;
+    }
   }
 
   private async consumeRunEvents(
@@ -771,12 +787,25 @@ function parseRunEvent(line: string): MachineRunEvent | undefined {
   return undefined;
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isConversationMetadata(value: unknown): value is MachineConversationMetadata {
+  return isObject(value) && (value.name === undefined || typeof value.name === "string") &&
+    (value.visibility === "private" || value.visibility === "shared") && typeof value.createdAt === "string" &&
+    typeof value.updatedAt === "string" && typeof value.isRunning === "boolean";
+}
+
 function validateMetadata(metadata: MachineConversationMetadataInput): void {
   if (metadata.visibility !== "private" && metadata.visibility !== "shared") {
     throw new Error("Conversation visibility must be private or shared");
   }
   if (metadata.name !== undefined && typeof metadata.name !== "string") {
     throw new Error("Conversation name must be a string");
+  }
+  if (metadata.name !== undefined && (!metadata.name || metadata.name.trim() !== metadata.name || [...metadata.name].length > 255)) {
+    throw new Error("Conversation name must be non-empty, have no surrounding whitespace, and not exceed 255 characters");
   }
 }
 

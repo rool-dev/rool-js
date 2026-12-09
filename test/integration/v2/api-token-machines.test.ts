@@ -56,6 +56,22 @@ test("local machine operations enforce API token grants and guest identities", {
     assert.equal(command.exitCode, 7);
     console.log("file write/read and exec stdout/stderr/exit: OK");
 
+    assert((await machine.getStorage()).usedBytes > 0);
+    const page = await machine.search({ query: "token payload", types: ["files"] });
+    assert(page.results.some(result => result.path === path));
+    const agent = await machine.agent("rool");
+    const conversation = await agent.createConversation({ name: "Token's $(id) conversation" });
+    assert.equal((await conversation.get())?.name, "Token's $(id) conversation");
+    assert.equal(await conversation.replaceInstructions("  Quote ' and $HOME literally.\n"), "Quote ' and $HOME literally.");
+    assert.equal(await conversation.getInstructions(), "Quote ' and $HOME literally.");
+    await conversation.replace({ visibility: "shared" });
+    assert.equal((await conversation.get())?.visibility, "shared");
+    assert.equal((await conversation.get())?.name, undefined);
+    assert.equal(await conversation.cancel(), false);
+    await conversation.delete();
+    assert.equal(await conversation.get(), undefined);
+    console.log("exec-backed discovery, conversations, storage and search: OK");
+
     await assert.rejects(() => reader.files.write(path, "forbidden"), { status: 403 });
     await assert.rejects(() => reader.exec({ command: "true" }), { status: 403 });
     await assert.rejects(() => machine.settings.replace({ name: "forbidden" }), { status: 403 });

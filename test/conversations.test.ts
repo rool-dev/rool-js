@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RoolClient, type MachineRunEvent, type RoolClientEvent } from "../src/index.js";
 
+import { execBody, execReply } from "./helpers/exec.js";
+
 const chatPath = "/v2/machines/machine/agents/rool/conversations/chat";
 
 test("prompt starts a detached run and follow reads its current stream", async () => {
@@ -14,7 +16,7 @@ test("prompt starts a detached run and follow reads its current stream", async (
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
       const method = init?.method ?? "GET";
-      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
+      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       requests.push({ method, path: url.pathname });
 
       if (url.pathname !== `${chatPath}/run`) {
@@ -105,7 +107,7 @@ test("prompt starts a detached run and follow reads its current stream", async (
 test("follow skips unknown events, including the final unterminated line", async () => {
   const client = new RoolClient({
     fetch: async (input) => {
-      if (String(input).endsWith("/agents")) return Response.json({ agents: ["rool"] });
+      if (String(input).endsWith("/exec")) return execReply('["rool"]');
       return new Response([
         { type: "future_event", content: null },
         { type: "keepalive" },
@@ -149,7 +151,7 @@ test("watch catches up, follows the current run, and settles saved turns", async
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
+      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       if (url.pathname === "/v2/events") {
         if (!url.searchParams.has("syncToken")) {
           return Response.json({ syncToken: "token", events: [] });
@@ -259,7 +261,7 @@ test("a change wakes only the watched agent with that conversation ID", async (t
     apiUrl: "https://api.example.test",
     fetch: async input => {
       const path = new URL(String(input)).pathname;
-      if (path === "/v2/machines/machine/agents") return Response.json({ agents: ["rool", "base"] });
+      if (path === "/v2/machines/machine/exec") return execReply('["rool", "base"]');
       requests.push(path);
       return Response.json({ turns: [], reset: true, isRunning: false });
     },
@@ -287,38 +289,26 @@ test("a change wakes only the watched agent with that conversation ID", async (t
   }
 });
 
-test("conversation instructions round-trip through their own resource", async () => {
+test("conversation instructions round-trip through exec stdin", async () => {
   let savedInstructions = "";
-  const instructionsPath = `${chatPath}/instructions`;
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {
-      const url = new URL(
-        typeof input === "string" || input instanceof URL ? input : input.url,
-      );
-      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
-      assert.equal(url.pathname, instructionsPath);
-      const method = init?.method ?? "GET";
-      if (method === "PUT") {
-        const body = JSON.parse(String(init?.body)) as {
-          instructions: string;
-        };
-        savedInstructions = body.instructions.trim();
-      } else {
-        assert.equal(method, "GET");
+      assert.equal(new URL(String(input)).pathname, "/v2/machines/machine/exec");
+      const body = execBody(init);
+      if (body.command.endsWith("'agents'")) return execReply('["rool"]');
+      if (body.command.includes("'set'")) {
+        assert.equal(body.command, "'/usr/lib/rool/runners/rool-llm' 'set' 'chat' '-agent' 'rool' 'instructions' '-'");
+        savedInstructions = body.stdin!.trim();
+        return execReply("");
       }
-      return Response.json({ instructions: savedInstructions });
+      assert.equal(body.command, "'/usr/lib/rool/runners/rool-llm' 'get' 'chat' '-agent' 'rool' 'instructions'");
+      return execReply(savedInstructions);
     },
   });
-
-  const agent = await client.machine("machine").agent("rool");
-  const conversation = agent.conversation("chat");
-
+  const conversation = (await client.machine("machine").agent("rool")).conversation("chat");
   assert.equal(await conversation.getInstructions(), "");
-  assert.equal(
-    await conversation.replaceInstructions("  Answer in French.\n"),
-    "Answer in French.",
-  );
+  assert.equal(await conversation.replaceInstructions("  Answer in French.\n"), "Answer in French.");
   assert.equal(await conversation.getInstructions(), "Answer in French.");
   assert.equal(await conversation.replaceInstructions(""), "");
 });
@@ -331,7 +321,7 @@ test("prompt sends run options", async () => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
+      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       if (
         init?.method !== "POST" ||
         url.pathname !== `${chatPath}/run`
@@ -379,7 +369,7 @@ test("prompt rejects an effort without its model", async () => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
+      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       throw new Error(`Unexpected request: ${url.pathname}`);
     },
   });
@@ -400,7 +390,7 @@ test("follow fails when the run stream stalls", async () => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/agents") return Response.json({ agents: ["rool"] });
+      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       if (url.pathname !== `${chatPath}/run`) {
         throw new Error(`Unexpected request: GET ${url.pathname}`);
       }

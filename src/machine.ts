@@ -9,6 +9,8 @@ import {
   type MachineAgent,
 } from "./conversations.js";
 
+import { runRoolLlm, VALID_AGENT_NAME } from "./rool-llm.js";
+import { machineStorage } from "./storage.js";
 import type { RoolClientEvent } from "./events.js";
 import { WatchedValue } from "./watched-value.js";
 import {
@@ -226,8 +228,11 @@ export class RoolMachine {
 
   /** Agents available on this machine. */
   async listAgents(options: ConversationRequestOptions = {}): Promise<MachineAgent[]> {
-    const { agents } = await this.transport.requestJson<{ agents: string[] }>(`${this.path}/agents`, { signal: options.signal });
-    return agents.map(id => this.agentHandle(id));
+    const agents: unknown = JSON.parse(await runRoolLlm(this.exec.bind(this), ["agents"], options));
+    if (!Array.isArray(agents) || !agents.every(id => typeof id === "string")) {
+      throw new Error("Agent list returned invalid JSON");
+    }
+    return agents.filter(id => VALID_AGENT_NAME.test(id)).map(id => this.agentHandle(id));
   }
 
   /** Select an agent by name. Rejects if it is unavailable. */
@@ -240,18 +245,15 @@ export class RoolMachine {
   private agentHandle(id: string): MachineAgent {
     let agent = this.agentHandles.get(id);
     if (!agent) {
-      agent = new MachineConversations(this.id, this.path, id, this.transport);
+      agent = new MachineConversations(this.id, this.path, id, this.transport, this.exec.bind(this));
       this.agentHandles.set(id, agent);
     }
     return agent;
   }
 
+  /** Search readable machine content. */
   search(options: MachineSearchOptions): Promise<MachineSearchPage> {
-    return machineSearch(
-      this.transport.requestJson.bind(this.transport),
-      this.path,
-      options,
-    );
+    return machineSearch(this.exec.bind(this), options);
   }
 
   /** The models a prompt here may use; refetch on `providers_changed`. */
@@ -263,9 +265,7 @@ export class RoolMachine {
 
   /** Disk usage against the plan, split by what uses it. A first call on a large machine can take a while. */
   getStorage(options: { signal?: AbortSignal } = {}): Promise<MachineStorage> {
-    return this.transport.requestJson(`${this.path}/storage`, {
-      signal: options.signal,
-    });
+    return machineStorage(this.exec.bind(this), options);
   }
 
   /** CPU and memory as the machine sees them. Reading never starts a stopped machine. */

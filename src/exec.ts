@@ -6,6 +6,13 @@ export type MachineExecEvent =
   | { type: "stderr"; data: Uint8Array }
   | { type: "exit"; exitCode: number; durationMs: number };
 
+export function shellCommand(args: readonly string[]): string {
+  return args.map(arg => {
+    if (arg.includes("\0")) throw new Error("Command arguments must not contain NUL");
+    return "'" + arg.replaceAll("'", "'\\''") + "'";
+  }).join(" ");
+}
+
 const STDOUT = 1;
 const STDERR = 2;
 const ERROR = 3;
