@@ -263,6 +263,7 @@ export interface MachineSummary {
   id: string;
   name: string;
   hostname: string;
+  webDavUrl: string;
   inboundEmailAddress: string;
   meta: MachineMeta;
   /** The machine's own theme; null without one. */
