@@ -26,5 +26,17 @@ export class RoolProblem extends Error {
 }
 
 export async function throwProblemResponse(response: Response): Promise<never> {
-  throw new RoolProblem((await response.json()) as RoolProblemDetails);
+  const body = (await response.json().catch(() => ({}))) as Partial<RoolProblemDetails> & { error?: unknown };
+  throw new RoolProblem({
+    type: typeof body.type === "string" ? body.type : "about:blank",
+    title: typeof body.title === "string" ? body.title : response.statusText,
+    status: typeof body.status === "number" ? body.status : response.status,
+    code: typeof body.code === "string" ? body.code : "request_failed",
+    detail:
+      typeof body.detail === "string"
+        ? body.detail
+        : typeof body.error === "string"
+          ? body.error
+          : response.statusText || `Request failed (${response.status})`,
+  });
 }

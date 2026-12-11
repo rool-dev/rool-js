@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RoolClient } from "../src/index.js";
+import { RoolClient, RoolProblem } from "../src/index.js";
 
 const ROUTE_CHANGED_HEADER = "Rool-Machine-Route-Changed";
 
@@ -203,4 +203,61 @@ test("a stream factory creates a fresh upload body for every attempt", async () 
     [1, 2, 3],
   ]);
   assert.deepEqual(progress, [0, 3, 0, 3]);
+});
+
+test("_request uses the SDK transport: auth, headers, 421 retries, 401 invalidation, and path guard", async () => {
+  let calls = 0;
+  let invalidated = 0;
+  const seenHeaders: Headers[] = [];
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    client: { appName: "rool-web", appVersion: "1.2.3" },
+    getTokens: async () => ({ accessToken: "id-token", roolToken: "proof-token" }),
+    onAuthInvalidated: () => {
+      invalidated++;
+    },
+    fetch: async (input, init) => {
+      calls++;
+      seenHeaders.push(new Headers(init?.headers));
+      const url = String(input);
+      if (url.endsWith("/v2/test-retry")) {
+        if (calls === 1) return routeChangedResponse();
+        return Response.json({ ok: true });
+      }
+      if (url.endsWith("/billing/portal")) {
+        return Response.json({ error: "No billing account found" }, { status: 400 });
+      }
+      if (url.endsWith("/v2/unauth")) {
+        return problemResponse(401);
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    },
+  });
+
+  const ok = await client._request("/v2/test-retry", { method: "POST", body: JSON.stringify({ a: 1 }) });
+  assert.deepEqual(await ok.json(), { ok: true });
+  assert.equal(calls, 2);
+  assert.equal(seenHeaders[0].get("Authorization"), "Bearer id-token");
+  assert.equal(seenHeaders[0].get("X-Rool-Token"), "proof-token");
+  assert.equal(seenHeaders[0].get("X-Rool-App-Name"), "rool-web");
+  assert.equal(seenHeaders[0].get("X-Rool-App-Version"), "1.2.3");
+  assert.ok(seenHeaders[0].get("X-Rool-SDK-Version"));
+
+  await assert.rejects(
+    client._request("/billing/portal", { method: "POST" }),
+    (error: unknown) =>
+      error instanceof RoolProblem &&
+      error.status === 400 &&
+      error.message === "No billing account found",
+  );
+
+  const raw = await client._request("/billing/portal", { method: "POST" }, true);
+  assert.equal(raw.status, 400);
+
+  await assert.rejects(client._request("/v2/unauth"), RoolProblem);
+  assert.equal(invalidated, 1);
+
+  for (const bad of ["https://evil.test/steal", "//evil.test/steal", "/\\evil.test", "v2/relative"]) {
+    await assert.rejects(client._request(bad), /root-relative/);
+  }
 });

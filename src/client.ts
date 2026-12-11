@@ -209,6 +209,18 @@ export class RoolClient {
     return machine;
   }
 
+  /** @internal Raw authenticated request through the SDK transport. */
+  async _request(
+    path: string,
+    init?: RequestInit,
+    allowHttpErrors = false,
+  ): Promise<Response> {
+    if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) {
+      throw new Error(`Request path must be root-relative: ${path}`);
+    }
+    return this.request(path, init, allowHttpErrors);
+  }
+
   private async requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await this.request(path, init);
     return response.json() as Promise<T>;
@@ -444,14 +456,14 @@ function sendXmlHttpRequest(
       cleanup();
       reject(
         signal?.reason ??
-          new DOMException("This operation was aborted", "AbortError"),
+        new DOMException("This operation was aborted", "AbortError"),
       );
     };
 
     if (signal?.aborted) {
       reject(
         signal.reason ??
-          new DOMException("This operation was aborted", "AbortError"),
+        new DOMException("This operation was aborted", "AbortError"),
       );
       return;
     }
