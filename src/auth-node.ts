@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import open from "open";
 import { resolveAuthUrl } from "./auth-url.js";
+import { throwIfRefreshSuspended } from "./problem.js";
 import type { RoolAuth, RoolRequestTokens } from "./types.js";
 
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
@@ -194,6 +195,7 @@ export class NodeAuth implements RoolAuth {
       );
     }
     if (!response.ok) {
+      await throwIfRefreshSuspended(response);
       throw new Error(
         `Could not refresh Node authentication: HTTP ${response.status}`,
       );

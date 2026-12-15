@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { NodeAuth } from "../src/auth-node.js";
+import { RoolProblem } from "../src/problem.js";
 
 async function temporaryCredentialsPath(): Promise<{
   directory: string;
@@ -146,6 +147,29 @@ test("refreshes once for concurrent token requests", async (t) => {
   };
   assert.equal(stored.access_token, "fresh-access-token");
   assert.equal(stored.rool_token, "fresh-rool-token");
+});
+
+test("suspension during refresh preserves Node credentials", async (t) => {
+  const credentials = await temporaryCredentialsPath();
+  t.after(() => rm(credentials.directory, { recursive: true, force: true }));
+  const auth = new NodeAuth({
+    apiUrl: "https://api.example.com",
+    credentialsPath: credentials.path,
+    fetch: async () => Response.json({ error: "account_suspended" }, { status: 403 }),
+  });
+
+  for (const remainingMs of [60_000, -1000]) {
+    const stored = JSON.stringify({
+      access_token: "access-token",
+      refresh_token: "refresh-token",
+      expires_at: Date.now() + remainingMs,
+    });
+    await writeFile(credentials.path, stored);
+    await assert.rejects(auth.getTokens(), (error) =>
+      error instanceof RoolProblem && error.status === 403 && error.code === "user_suspended",
+    );
+    assert.equal(await readFile(credentials.path, "utf8"), stored);
+  }
 });
 
 test("stops waiting when the browser launcher fails", async (t) => {

@@ -1,4 +1,5 @@
 import { resolveAuthUrl, type AuthEndpointConfig } from "./auth-url.js";
+import { throwIfRefreshSuspended } from "./problem.js";
 import type { RoolAuth, RoolRequestTokens } from "./types.js";
 
 const REFRESH_BUFFER_MS = 15 * 60 * 1000;
@@ -338,7 +339,10 @@ export abstract class TokenAuth implements RoolAuth {
       await this.logout();
       return false;
     }
-    if (!response.ok) return false;
+    if (!response.ok) {
+      await throwIfRefreshSuspended(response);
+      return false;
+    }
 
     const data = await readTokenResponse(response);
     return (
