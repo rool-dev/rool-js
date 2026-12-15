@@ -4,26 +4,26 @@
 
 The official TypeScript SDK for building apps and automations with [Rool Machines](https://rool.dev).
 
-A Rool Machine is a cloud VM with snapshots, files, and built-in AI. The SDK provides one typed interface for authentication, machine management, file access, conversations, and live updates.
+A Rool Machine is a Linux VM in the cloud with built-in AI agents and automatic filesystem checkpoints. The SDK lets you create and manage machines, work with their files, run shell commands and start conversations with agents.
+
+Files and conversations live on the machine. You can start a task from your app, close the app and pick up the conversation in [Rool](https://rool.dev) or from another client.
 
 ## Installation
 
-```bash
+```sh
 npm install @rool-dev/sdk
 ```
 
 ## Connect from Node.js
 
-`NodeAuth` opens the user's browser for login, stores their credentials locally, and refreshes them when needed.
+`RoolClient` is the entry point to the SDK. For interactive scripts, `NodeAuth` opens a browser for sign-in, stores credentials locally and refreshes them as needed.
 
-```typescript
+```ts
 import { RoolClient } from "@rool-dev/sdk";
 import { NodeAuth } from "@rool-dev/sdk/node";
 
 const auth = new NodeAuth();
-if (!(await auth.initialize())) {
-  await auth.login("My app");
-}
+if (!(await auth.initialize())) await auth.login("My app");
 
 const client = new RoolClient({
   getTokens: auth.getTokens,
@@ -31,107 +31,107 @@ const client = new RoolClient({
 });
 ```
 
-The package also includes:
+For web and mobile apps, use [`BrowserAuth` or `NativeAuth`](https://docs.rool.dev/authentication/). For unattended jobs, use `new RoolClient({ apiToken })` with an [API token](https://docs.rool.dev/authentication/#api-tokens) scoped to the job.
 
-- `BrowserAuth` for web apps using browser redirects and browser storage.
-- `NativeAuth` for mobile apps that open sign-in in the system browser and return through a deep link. It also supports passwords and magic links.
+## Create a machine
 
-## Put a machine to work
+The examples below use one machine to store meeting notes and track action items. Each machine belongs to the account that pays for it. Here we use the signed-in user's home account, which `listAccounts()` returns first.
 
-This example creates a machine, gives a conversation instructions, uploads a receipt, and asks Rool to file it. The file API writes to the machine's WebDAV storage, so Rool and the app see the same files.
-
-```typescript
-import { readFile } from "node:fs/promises";
-
-const [account] = await client.listAccounts();
-const created = await client.account(account.id).machines.create({ name: "Receipts" });
-const machine = client.machine(created.id);
-
-const agent = await machine.agent("rool");
-const conversation = await agent.createConversation({
-  name: "Receipt inbox",
-  visibility: "private",
-});
-await conversation.replaceInstructions(
-  "File receipt attachments under /rool-drive/receipts. " +
-    "Choose useful subfolders based on the receipt's contents.",
-);
-
-const receiptPath = "/rool-drive/receipts/unsorted/receipt.pdf";
-await machine.files.write(receiptPath, await readFile("./receipt.pdf"), {
-  contentType: "application/pdf",
-  createParents: true,
-});
-
-await conversation.prompt("File this receipt.", {
-  attachments: [receiptPath],
-});
-await conversation.follow({
-  onEvent(event) {
-    if (event.type === "output.delta" && event.content.type === "text") {
-      process.stdout.write(event.content.text);
-    }
-  },
-});
+```ts
+const [home] = await client.listAccounts();
+const account = client.account(home.id);
+const { id } = await account.machines.create({ name: "Meetings" });
+const machine = client.machine(id);
 ```
 
-Prompting is asynchronous: `prompt()` returns when Rool accepts the work, while the agent keeps running on the machine. An app can follow the current run, leave, and reconnect later. UI clients can instead watch a conversation and receive a current view as its saved turns and live output change.
+Save `id` so you can reconnect with `client.machine(id)`. This gives you a local handle. The VM starts on demand.
 
-For a quick task, `await agent.prompt("Summarize the files in /rool-drive.")` starts a private conversation. Resume it later with `agent.conversation(id)`.
+To work on an [existing or shared machine](https://docs.rool.dev/machines-and-sharing/), find its ID with `client.listMachines()`. The server reports what you can do on each machine through [`client.acl.get()`](https://docs.rool.dev/accounts-and-permissions/#discover-permissions).
+
+## Work with an agent
+
+An agent runs on the machine and can read and edit its files. Start by saving notes from a print planning meeting to `/rool-drive`, the machine's shared drive:
+
+```ts
+const notes = "/rool-drive/print/notes.txt";
+const text = [
+  "Maya will send proofs to the printer by Thursday.",
+  "Sam needs to check the spine width first.",
+  "Ask for a delivery date. Nobody assigned yet.",
+].join("\n");
+await machine.files.write(notes, text, { createParents: true });
+```
+
+Ask the agent to extract action items from the notes. An attachment is the path to a [file on the machine](https://docs.rool.dev/files/).
+
+```ts
+const agent = await machine.agent("rool");
+const checklist = "/rool-drive/print/tasks.md";
+const chat = await agent.prompt(
+  `Turn the attached notes into a Markdown checklist at ${checklist}. ` +
+  "Group tasks by owner and mark open tasks with '- [ ]'.",
+  { attachments: [notes] },
+);
+```
+
+`agent.prompt()` starts a conversation and returns as soon as the machine accepts the task. Wait for the run to finish before reading the file the agent wrote:
+
+```ts
+await chat.follow();
+const response = await machine.files.read(checklist);
+console.log(await response.text());
+```
+
+The run continues if you disconnect. To [resume the conversation](https://docs.rool.dev/conversations/#pick-up-a-conversation) later, save `chat.machineId`, `chat.agentId` and `chat.id` together.
 
 ## Run a Linux command
 
-Editors can execute Bash commands directly, without an agent:
+You can also process the checklist directly on the machine. For example, use `grep` to print just the open tasks:
 
-```typescript
+```ts
 const result = await machine.exec({
-  command: "cd /rool-drive && ls -la",
-  timeoutMs: 30_000,
+  command: "grep -F -- '- [ ]' /rool-drive/print/tasks.md",
 });
-
-console.log(result.stdout);
-if (result.exitCode !== 0) console.error(result.stderr);
+if (result.exitCode === 0) console.log(result.stdout);
+else if (result.exitCode === 1) console.log("No open tasks");
+else console.error(result.stderr);
 ```
 
-Each call starts a fresh shell as your machine user, with its home as the initial directory. `exec()` collects the output and returns it when the command finishes; `execStream()` gives it as it is produced. A nonzero exit code is returned in the result; API failures throw `RoolProblem`. See [command execution](https://docs.rool.dev/machines-and-sharing/#run-linux-commands) for live output, standard input, timeouts, and cancellation.
+Each [`exec()` call](https://docs.rool.dev/commands/) starts a fresh Bash shell as your Linux user. A nonzero exit code is part of the result. Here, `grep` returns 1 when no lines match.
 
-## Give AI data your app understands
+## Store structured data
 
-A machine can hold records as well as documents. A collection defines the fields in each record, and Rool rejects writes that do not match. For example, an app can keep an index alongside the receipt files:
+To list meetings in the app, store a record for each meeting with its title and links to both files. A [collection](https://docs.rool.dev/files/#structured-data) defines the schema for those records.
 
-```typescript
-await machine.collections.create("receipts", {
+```ts
+await machine.collections.create("meetings", {
   fields: [
-    { name: "vendor", type: { kind: "string" } },
-    { name: "amount", type: { kind: "number" } },
-    { name: "currency", type: { kind: "string" } },
-    { name: "document", type: { kind: "string" } },
+    { name: "title", type: { kind: "string" } },
+    { name: "notes", type: { kind: "string" } },
+    { name: "checklist", type: { kind: "string" } },
   ],
 });
 
-await machine.objects.create("/space/receipts/cafe.json", {
-  vendor: "Cafe",
-  amount: 12,
-  currency: "EUR",
-  document: receiptPath,
+await machine.objects.create("/space/meetings/print.json", {
+  title: "Print planning",
+  notes,
+  checklist,
 });
 ```
 
-The record is also a normal JSON file at `/space/receipts/cafe.json`. The app can work with it through `machine.objects`, while the agent and programs inside the machine can use normal file tools. Changes from either side enter the same watched file tree.
+The record is a JSON file at `/space/meetings/print.json`. The app can read it through `machine.objects`, and the agent can edit it with file tools. The machine enforces the schema for both.
 
-Collections can power task lists, catalogues, contact records, or a memory view with links between people, projects, and notes. The app gets predictable fields for its UI without hiding the data from the agent.
+## Watch for changes
 
-## What the SDK handles
+If someone checks off a task in Rool while your app is open, a file watch can keep the app's view current. The watcher reports the file's metadata when it loads and whenever it changes:
 
-- **Machines:** create, configure, duplicate, checkpoint, share, and delete VMs.
-- **Files:** upload, stream, move, and watch files under `/space`, `/rool-drive`, and accessible `/home` directories.
-- **Conversations:** set instructions, keep history, attach machine files, stream runs, and request structured output.
-- **Live state:** learn when account data changes, keep a file tree current, and stream conversation updates.
-- **Shared app data:** define records that apps, the agent, and programs inside the machine can all read and edit.
+```ts
+const stop = machine.files.watchFile(checklist, (view) => {
+  if (view.entry) console.log("Checklist version:", view.entry.etag);
+});
+```
 
-Long-running work belongs to the machine rather than the client connection. File changes made by the app, a user, or the agent enter the same synchronized file tree, while account events tell the app when to fetch fresh account or machine data.
-
-The package exports its public TypeScript types, so editor autocomplete shows the detailed options and results. See [docs.rool.dev](https://docs.rool.dev/) for the published documentation.
+Use the ETag to tell when to fetch fresh contents with `machine.files.read(checklist)`. Call `stop()` when the view closes. You can also [watch a folder or a conversation](https://docs.rool.dev/live-updates/).
 
 ## License
 

@@ -2,82 +2,93 @@
 title: Files
 ---
 
-`MachineFilePath` is an absolute machine path. The SDK validates path syntax; the server decides which paths are exposed and accessible. The API currently exposes these roots:
+Your app, the agent and programs on the machine all see the same files. Use absolute paths:
 
-- `/rool-drive` is the normal document and file tree. It allows nested folders and arbitrary file contents.
-- `/space` holds [structured data](/structured-data/). Its collection, schema, and JSON record layout is enforced, so prefer the structured APIs when working there.
-- `/home` holds per-identity home folders. Listing it returns the homes your execution identity can read; other users' private homes are omitted. Homes retain their Unix ownership and permissions.
+- `/rool-drive` for documents, projects and other files you want to work on together.
+- `/space` for [structured data](#structured-data).
+- `/home` for Linux home directories. Which files you can open depends on the user you run as and the file permissions.
 
-## Read and change files
+## Write and read a file
 
-`machine.files` supports reading, writing, listing, inspecting, moving, copying, and deleting files and directories. `read()` returns a standard `Response`, so the body can be consumed as text, JSON, bytes, or a stream. `write()` accepts fetch-compatible bodies and returns the new file metadata. Set `createParents: true` when writing into new `/rool-drive` folders.
+```ts
+const machine = client.machine(machineId);
+const files = machine.files;
+const path = "/rool-drive/notes/launch.md";
 
-File metadata includes its kind, ETag, dates, and content type and size where applicable. For disk usage against the plan, use [`machine.getStorage()`](/machines-and-sharing/).
-
-ETags prevent accidental overwrites when users, apps, or the agent edit the same file:
-
-```typescript
-const current = await machine.files.stat("/rool-drive/plan.md");
-await machine.files.write("/rool-drive/plan.md", nextPlan, {
+await files.write(path, "Maya will send proofs on Thursday.\n", {
   contentType: "text/markdown",
-  ifMatch: current.etag,
-});
-```
-
-The write fails if the file changed after `stat()`. `ifNoneMatch: "*"` provides the corresponding create-only write. Reads also support byte ranges and cache preconditions. With `noFollow: true`, a `read()` or a `readMultiple()` path fails as not found when any part of the path is a symbolic link, so a path checked to lie inside a folder cannot read anything outside it. For batches, `readMultiple()` and `deleteMultiple()` keep a separate result for each path.
-
-## Home files and caches
-
-Discover accessible homes with `await machine.files.list("/home")`, then list, read or delete their contents through the same file methods. Explicit recursive home listings include hidden directories such as `.cache` and `.local`. Prefer shallow listings when browsing homes.
-
-`/home` itself is read-only. Home directories cannot be created, deleted, moved or overwritten through DAV; their contents can be changed with the usual file and machine permissions.
-
-## Connect an external WebDAV client
-
-Use `machine.webdavCredentials` to connect a file manager or another WebDAV app to the machine's hostname URL. This endpoint exposes `/rool-drive` at `/`, not `/space` or `/home`.
-
-```typescript
-const credential = await machine.webdavCredentials.create({ name: "My laptop" });
-// Configure the WebDAV app with credential.url,
-// credential.username, and credential.password (HTTP Basic authentication).
-```
-
-The password is returned only by `create()` and cannot be retrieved later. Keep it out of logs. `list()` returns active credential metadata without passwords; `revoke(credential.id)` disconnects that credential.
-
-These credentials do not authenticate SDK or API requests. `machine.files` uses your existing sign-in through `/v2/machines/:id/dav`, where `/rool-drive`, `/space` and `/home` are available.
-
-Creating or using a credential requires owner, admin, or editor access. Credentials belong to the member who creates them. Owners and admins can list and revoke everyone's credentials; other members can only list and revoke their own.
-
-For a settings screen, watch the list instead of polling:
-
-```typescript
-const stopWatching = machine.webdavCredentials.watch((view) => {
-  renderCredentials(view.credentials, view.loading, view.error);
+  createParents: true,
 });
 
-// When the screen closes
-stopWatching();
+const response = await files.read(path);
+console.log(await response.text());
 ```
 
-## Watch an open folder or file
+`read()` returns a standard `Response`. You can also read bytes with `arrayBuffer()` or stream a large file through `body`.
 
-`list()` and `stat()` are one-shot server requests. They do not start subscriptions or retain metadata. For a live view, watch only the folders and files your UI needs:
+## Edit without losing someone else's changes
 
-```typescript
-const stopFolder = machine.files.watchDirectory("/rool-drive/notes", view => {
-  // view.entries contains immediate children, not the directory itself.
-  renderFolder(view.entries, view.loading, view.error);
-});
-const stopPreview = machine.files.watchFile("/rool-drive/notes/todo.txt", view => {
-  renderPreviewMetadata(view.entry, view.loading, view.error);
-});
+Suppose your app has the notes open while the agent is editing them. Keep the ETag of the version you open and send it back when you save:
 
-stopFolder(); // The preview remains live.
-stopPreview();
+```ts
+const version = await files.stat(path);
+const original = await files.read(path, { ifMatch: version.etag });
+const edited = (await original.text()) + "Sam checked the spine width.\n";
+
+await files.write(path, edited, { ifMatch: version.etag });
 ```
 
-Both methods return cleanup functions immediately, even before loading completes. Call them when the corresponding view closes. A directory view also exposes `directory`. Once loading finishes without an error, a null `entry` or `directory` means the path is missing. During loading or an error, do not infer deletion. Bodies are fetched separately with `read()`.
+If the file changed, the request fails with a `RoolFileError` with status `412`. Load the latest copy and reconcile the edits. For a new file, use `ifNoneMatch: "*"` to avoid overwriting an existing one.
 
-Watching a directory is shallow by default. Expanding a child folder should acquire its own watch. To intentionally watch a subtree, use `watchDirectory("/space", listener, { recursive: true })`. New folders do not trigger traversal into unopened drive or home descendants.
+## Browse and organize
 
-All scopes share one machine-wide change feed, including changes made by agents or programs inside the VM. Identical scopes also share their snapshot. Watches retry temporary errors and expose them in `view.error`. Invalid tokens reload only active scopes at their requested depths. Releasing a watch does not report deletion, and releasing the last watch stops the feed. See [live updates](/live-updates/).
+```ts
+for (const entry of await files.list("/rool-drive/notes")) {
+  console.log(entry.kind, entry.path);
+}
+
+await files.move(path, "/rool-drive/notes/print-launch.md");
+```
+
+`list()` returns immediate children. To keep an open folder up to date as files change, [watch the directory](/live-updates/#files-and-directories).
+
+## Search
+
+`machine.search()` searches readable files, structured objects and conversations on the machine. Limit the search to particular types when you know what you're looking for:
+
+```ts
+const page = await machine.search({
+  query: "printer",
+  types: ["files", "objects"],
+});
+for (const hit of page.results) console.log(hit.path, hit.snippet);
+```
+
+For the next page, pass `page.nextCursor` as `cursor` with the same query and types. A null cursor means there are no more pages. If `page.incomplete` is true, the search couldn't scan all the content.
+
+## Structured data
+
+For a task list your app can filter, define a collection and give each task its own JSON file:
+
+```ts
+await machine.collections.create("tasks", {
+  fields: [
+    { name: "title", type: { kind: "string" } },
+    { name: "done", type: { kind: "boolean" } },
+  ],
+});
+
+const task = "/space/tasks/proofs.json";
+await machine.objects.create(task, { title: "Send proofs", done: false });
+await machine.objects.patch(task, { done: true });
+```
+
+The schema lives in `/space/tasks/.schema.json`. It applies to writes from the app and from inside the machine. An agent can update the same records with file tools.
+
+```ts
+const paths = await machine.objects.list({ collection: "tasks" });
+const tasks = await machine.objects.getMultiple(paths);
+for (const item of tasks) {
+  if (item?.body.done === false) console.log(item.body.title);
+}
+```
