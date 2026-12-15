@@ -306,7 +306,8 @@ export interface AccountMachineCreation extends MachineSettings {
 /** Creation always returns the ID. Without machine.read, a token receives no summary. */
 export type MachineCreationResult = MachineSummary | { id: string };
 
-export interface MachineCreation extends AccountMachineCreation {
+/** Settings for duplicating a machine. */
+export interface MachineCreation extends Pick<AccountMachineCreation, "name" | "type"> {
   /** An account the user administers; by default where the original's work is paid from. */
   accountId?: string | null;
 }

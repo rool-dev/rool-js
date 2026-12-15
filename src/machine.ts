@@ -330,11 +330,11 @@ export class RoolMachine {
     this.transport.deleted();
   }
 
-  duplicate(settings: MachineCreation): Promise<MachineSummary> {
+  duplicate({ name, accountId, type }: MachineCreation): Promise<MachineSummary> {
     return this.transport.requestJson(`${this.path}/duplicate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
+      body: JSON.stringify({ name, accountId, type }),
     });
   }
 
