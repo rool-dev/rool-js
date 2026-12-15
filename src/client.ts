@@ -32,6 +32,7 @@ import type {
 
 const DEFAULT_API_URL = "https://api.rool.dev";
 const MACHINE_ROUTE_CHANGED_HEADER = "Rool-Machine-Route-Changed";
+const UPSTREAM_RESPONSE_HEADER = "Rool-Upstream-Response";
 const ROUTE_CHANGE_MAX_RETRIES = 6;
 const ROUTE_CHANGE_RETRY_BASE_MS = 150;
 const ROUTE_CHANGE_RETRY_MAX_MS = 5_000;
@@ -325,7 +326,8 @@ export class RoolClient {
         // A request can outlive its token (refreshed in flight or expired
         // across a sleep), so only a 401 on the current token means the
         // session is gone. A failed refresh here leaves that unknown.
-        if (response.status === 401 && tokens?.accessToken) {
+        // fetchUrl forwards the remote site's status, including its own 401s.
+        if (response.status === 401 && tokens?.accessToken && response.headers.get(UPSTREAM_RESPONSE_HEADER) !== "1") {
           const current = await this.getTokens().catch(() => undefined);
           if (current?.accessToken === tokens.accessToken) {
             void this.onAuthInvalidated?.();
