@@ -21,13 +21,12 @@ async function main(): Promise<void> {
   console.log("An account lists its machine images...");
   const home = (await client.listAccounts()).find((account) => account.home);
   assert(home);
-  const publisher = await client.account(home.id).machineImages.getPublisher();
-  if (publisher) {
-    assert.equal(typeof publisher.handle, "string");
-    assert.equal(typeof publisher.approved, "boolean");
-  }
   for (const image of await client.account(home.id).machineImages.list()) {
     assert.deepEqual(await client.machineImage(image.id).get(), image);
+    if (image.publisher !== null) {
+      assert.equal(typeof image.publisher.handle, "string");
+      assert.equal(typeof image.publisher.name, "string");
+    }
     assert(image.revisions.some((r) => r.revision === image.defaultRevision));
     for (const revision of image.revisions) {
       assert.equal(typeof revision.stepCount, "number");
@@ -40,6 +39,7 @@ async function main(): Promise<void> {
   const listed = await client.hub.machineImages.list();
   for (const image of listed) {
     assertIsoDate(image.publishedAt);
+    assert.equal(typeof image.showcased, "boolean");
     assert.equal(
       (
         await client.hub.machineImages.getBySlug(
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     listed,
   );
   if (listed[0]) {
-    const { recipe, files, ...summary } = await client.hub.machineImages.get(
+    const { recipe, files, theme, icon, ...summary } = await client.hub.machineImages.get(
       listed[0].id,
     );
     assert.deepEqual(summary, listed[0]);

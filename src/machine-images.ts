@@ -3,7 +3,6 @@ import type {
   CopiedMachineImage,
   HubMachineImage,
   HubMachineImageDetail,
-  HubPublisherSettings,
   MachineImage,
   MachineImageCopyUpdate,
   MachineImageDefaultChange,
@@ -34,8 +33,6 @@ export interface AccountMachineImagesApi {
   /** A name the account already uses gets a number after it;
    *  `machine_image_not_listed` for an id the Hub does not list. */
   copyFromHub(hubMachineImageId: string): Promise<CopiedMachineImage>;
-  /** What the account publishes to the Hub as; null while it has no handle. */
-  getPublisher(): Promise<HubPublisherSettings | null>;
 }
 
 export class AccountMachineImagesClient implements AccountMachineImagesApi {
@@ -44,7 +41,7 @@ export class AccountMachineImagesClient implements AccountMachineImagesApi {
 
   constructor(
     accountId: string,
-    private readonly accountPath: string,
+    accountPath: string,
     private readonly transport: RoolWatchingTransport,
   ) {
     this.path = `${accountPath}/machine-images`;
@@ -72,13 +69,6 @@ export class AccountMachineImagesClient implements AccountMachineImagesApi {
       this.path,
       jsonRequest("POST", { from: hubMachineImageId }),
     );
-  }
-
-  async getPublisher(): Promise<HubPublisherSettings | null> {
-    const { publisher } = await this.transport.requestJson<{
-      publisher: HubPublisherSettings | null;
-    }>(`${this.accountPath}/publisher`);
-    return publisher;
   }
 
   private async load(signal?: AbortSignal): Promise<MachineImage[]> {
@@ -141,7 +131,7 @@ export class RoolMachineImageApi {
   }
 
   /** Puts a revision, by default the default one, up for review for the Hub;
-   *  `machine_image_submitted` while another waits. An account's first
+   *  `machine_image_submitted` while another waits. A person's first
    *  submission needs a handle and a publisher name:
    *  `machine_image_handle_required`, `machine_image_publisher_required`, and
    *  `machine_image_handle_unavailable` or `machine_image_slug_unavailable`

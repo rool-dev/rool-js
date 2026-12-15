@@ -233,7 +233,6 @@ export type {
   HubMachineImage,
   HubMachineImageDetail,
   HubPublisher,
-  HubPublisherSettings,
   MachineImage,
   MachineImageCopyUpdate,
   MachineImageDefaultChange,

@@ -797,6 +797,7 @@ export interface MachineImage extends MachineImageSettings {
   /** Its name in the Hub, after its publisher's handle; null before its first
    *  submission, fixed from then on. */
   slug: string | null;
+  publisher: { handle: string; name: string } | null;
   /** Newest first. */
   revisions: MachineImageRevisionSummary[];
 }
@@ -819,29 +820,17 @@ export interface MachineImageRevision extends MachineImageSettings {
 export interface MachineImageSubmit {
   /** The default revision when left out. */
   revision?: number;
-  /** What the account publishes as, unique across Rool. Required until the
-   *  account has one; fixed once a submission is approved. */
+  /** The submitter's public profile handle and name, if not already set. */
   handle?: string;
-  /** Shown with the machine image. Required until the account has one, and
-   *  may change with any submission. */
   publisherName?: string;
   /** Made from the machine image's name when left out. */
   slug?: string;
 }
 
-/** What an account publishes to the Hub as. */
-export interface HubPublisherSettings {
-  handle: string;
-  name: string;
-  /** Until a submission is approved the handle is only held, and given back
-   *  when nothing waits for review. */
-  approved: boolean;
-}
-
 export interface HubPublisher {
   handle: string;
   name: string;
-  /** When the account was made. */
+  /** When the user joined Rool. */
   since: string;
 }
 
@@ -873,6 +862,7 @@ export interface HubMachineImage extends MachineImageSettings {
   publisher: HubPublisher;
   /** Published by Rool. */
   official: boolean;
+  showcased: boolean;
   hasIcon: boolean;
   publishedAt: string;
   /** Other accounts with a copy. */
