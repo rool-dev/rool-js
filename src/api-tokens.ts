@@ -105,8 +105,7 @@ export class AccountApiTokensClient implements AccountApiTokensApi {
     const params = new URLSearchParams();
     if (options.machineId !== undefined) params.set("machineId", options.machineId);
     params.set("target", options.target);
-    const query = params.size ? `?${params}` : "";
-    const { actions } = await this.transport.requestJson<{ actions: GrantableAction[] }>(`${this.accountPath}/grantable-actions${query}`);
+    const { actions } = await this.transport.requestJson<{ actions: GrantableAction[] }>(`${this.accountPath}/grantable-actions?${params}`);
     return actions;
   }
 

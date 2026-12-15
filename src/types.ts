@@ -179,7 +179,8 @@ export interface Pricing {
 }
 
 /** How the caller buys, decided by the server from their platform, country
- *  and any Stripe subscription they have. Prices show either way; the flags
+ *  and any Stripe subscription of the account bought for: their home, or the
+ *  one `getPricing({ account })` names. Prices show either way; the flags
  *  say what the caller may buy here. Treat a kind you don't know as selling
  *  nothing. */
 export interface PricingMarket {

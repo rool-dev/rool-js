@@ -285,7 +285,7 @@ test("user profile, appData and vouchers use their grouped routes", async () => 
   ]);
 });
 
-test("getPricing reads the pricing route, with a country when one is given", async () => {
+test("getPricing reads the pricing route, with an account or a country when one is given", async () => {
   const paths: string[] = [];
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
@@ -297,5 +297,12 @@ test("getPricing reads the pricing route, with a country when one is given", asy
   });
   assert.deepEqual(await client.getPricing(), { plans: [] });
   await client.getPricing({ country: "DK" });
-  assert.deepEqual(paths, ["/v2/pricing", "/v2/pricing?country=DK"]);
+  await client.getPricing({ account: "acme/1" });
+  await client.getPricing({ account: "acme", country: "DK" });
+  assert.deepEqual(paths, [
+    "/v2/pricing",
+    "/v2/pricing?country=DK",
+    "/v2/pricing?account=acme%2F1",
+    "/v2/pricing?account=acme&country=DK",
+  ]);
 });

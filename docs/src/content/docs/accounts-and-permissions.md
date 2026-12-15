@@ -27,7 +27,7 @@ const payer = await client.account(payingAccountId).get();
 console.log(payer.balanceCredits);
 ```
 
-An account's dollar balance (`balanceUsd`) covers rent and can automatically refill low AI credits. Use `client.getPricing()` for current plans, machine types and usage rates.
+An account's dollar balance (`balanceUsd`) covers rent and can automatically refill low AI credits. Use `client.getPricing()` for current plans, machine types and usage rates. On the web, subscription prices use the currency your home account already pays in, or one based on your country if it has none. Pass `{ account }` to see prices for another account you belong to.
 
 - `account.fill(usd)` converts dollars from the account balance into credits.
 - `account.setFillLimit(usd)` caps automatic refills in any 24 hours. Manual refills fall outside this limit.

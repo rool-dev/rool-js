@@ -162,13 +162,18 @@ export class RoolClient {
   }
 
   /** What Rool sells, for the caller's market: plans, rented machine types,
-   *  dollars and what each call costs. Staff may pass `country` to see
-   *  another country's market. */
-  getPricing(options: { country?: string } = {}): Promise<Pricing> {
-    if (!options.country) return this.requestJson("/v2/pricing");
-    return this.requestJson(
-      `/v2/pricing?${new URLSearchParams({ country: options.country })}`,
-    );
+   *  dollars and what each call costs. The market follows the caller's platform
+   *  and country, and the currency their home account already pays in on the
+   *  web, if any; pass `account` to use another account they are on, as when
+   *  buying for it. Staff may pass `country` to see another country's market. */
+  getPricing(
+    options: { account?: string; country?: string } = {},
+  ): Promise<Pricing> {
+    const params = new URLSearchParams();
+    if (options.account) params.set("account", options.account);
+    if (options.country) params.set("country", options.country);
+    const query = params.toString();
+    return this.requestJson(`/v2/pricing${query ? `?${query}` : ""}`);
   }
 
   getGreeting(language?: string): Promise<Greeting> {
