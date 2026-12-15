@@ -89,7 +89,6 @@ export interface MachineConversationPromptOptions extends ConversationRequestOpt
   model?: string;
   /** One of `model`'s effort ids, so it needs `model`; its default effort when omitted. */
   effort?: string;
-  readOnly?: boolean;
   attachments?: readonly MachineFilePath[];
   responseSchema?: Record<string, unknown>;
   replaceTurnId?: string;
@@ -380,7 +379,6 @@ export class MachineConversations implements MachineAgent {
       ],
       ...(options.model ? { model: options.model } : {}),
       ...(options.effort ? { effort: options.effort } : {}),
-      ...(options.readOnly !== undefined ? { readOnly: options.readOnly } : {}),
       ...(options.responseSchema !== undefined
         ? { responseSchema: options.responseSchema }
         : {}),

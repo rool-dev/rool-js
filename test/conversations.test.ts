@@ -339,7 +339,6 @@ test("prompt sends run options", async () => {
   await agent.conversation("chat").prompt("Count the records", {
     model: "rool-1",
     effort: "standard",
-    readOnly: true,
     responseSchema: {
       type: "object",
       properties: { count: { type: "integer" } },
@@ -352,7 +351,6 @@ test("prompt sends run options", async () => {
     content: [{ type: "text", text: "Count the records" }],
     model: "rool-1",
     effort: "standard",
-    readOnly: true,
     responseSchema: {
       type: "object",
       properties: { count: { type: "integer" } },
