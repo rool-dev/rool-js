@@ -9,11 +9,12 @@ import type {
   MachineCheckpoint,
   MachineFilePath,
   MachineFiles,
-  MachineFileTreeChange,
+  MachineFileView,
   RoolMachine,
 } from "../../../src/index.js";
 import { expectProblem } from "./assertions.js";
 import {
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
@@ -46,17 +47,21 @@ async function readText(
 
 async function main(): Promise<void> {
   const created = machineCleanup.track(
-    await client.createMachine({
+    await createHomeMachine(client, {
       name: `SDK checkpoint restore ${Date.now()}`,
     }),
   );
   const machine = client.machine(created.id);
   const files = machine.files;
   const path: MachineFilePath = "/rool-drive/checkpoints/navigation.txt";
-  const changes: MachineFileTreeChange[] = [];
-  const resets = () => changes.filter((change) => change.reset).length;
-  files.tree.subscribe((change) => changes.push(change));
-  await files.watch();
+  let view: MachineFileView | undefined;
+  let reloads = 0;
+  const resets = () => reloads;
+  const stop = files.watchFile(path, next => {
+    view = next;
+    if (next.loading) reloads++;
+  });
+  await waitForFileTree(files, () => !!view && !view.loading);
 
   console.log(
     "Writing the first filesystem state and awaiting its checkpoint...",
@@ -71,13 +76,10 @@ async function main(): Promise<void> {
   const secondWrite = await files.write(path, "second version", {
     contentType: "text/plain",
   });
-  await waitForFileTree(
-    files,
-    () => files.tree.etag(path) === secondWrite.etag,
-  );
+  await waitForFileTree(files, () => view?.entry?.etag === secondWrite.etag);
   let resetCount = resets();
   const restored = await machine.checkpoints.restore(first.id);
-  await waitForFileTree(files, () => files.tree.etag(path) === firstWrite.etag);
+  await waitForFileTree(files, () => view?.entry?.etag === firstWrite.etag);
   assert.equal(await readText(files, path), "first version");
   assert(resets() > resetCount, "restore did not reset the watched file tree");
   assert.equal(restored.checkpoint.restoredFrom, first.createdAt);
@@ -98,10 +100,7 @@ async function main(): Promise<void> {
   console.log("Undoing the restore...");
   resetCount = resets();
   await machine.checkpoints.restore(secondId);
-  await waitForFileTree(
-    files,
-    () => files.tree.etag(path) === secondWrite.etag,
-  );
+  await waitForFileTree(files, () => view?.entry?.etag === secondWrite.etag);
   assert.equal(await readText(files, path), "second version");
   assert(resets() > resetCount);
 
@@ -109,9 +108,9 @@ async function main(): Promise<void> {
   const thirdWrite = await files.write(path, "third version", {
     contentType: "text/plain",
   });
-  await waitForFileTree(files, () => files.tree.etag(path) === thirdWrite.etag);
+  await waitForFileTree(files, () => view?.entry?.etag === thirdWrite.etag);
   const backToFirst = await machine.checkpoints.restore(first.id);
-  await waitForFileTree(files, () => files.tree.etag(path) === firstWrite.etag);
+  await waitForFileTree(files, () => view?.entry?.etag === firstWrite.etag);
   const listed = new Set(
     (await machine.checkpoints.list()).map((checkpoint) => checkpoint.id),
   );
@@ -121,7 +120,7 @@ async function main(): Promise<void> {
   const thirdId = backToFirst.replacedCheckpointId;
   assert(thirdId);
   await machine.checkpoints.restore(thirdId);
-  await waitForFileTree(files, () => files.tree.etag(path) === thirdWrite.etag);
+  await waitForFileTree(files, () => view?.entry?.etag === thirdWrite.etag);
   assert.equal(await readText(files, path), "third version");
 
   await expectProblem(
@@ -130,7 +129,7 @@ async function main(): Promise<void> {
     "checkpoint_not_found",
   );
 
-  files.unwatch();
+  stop();
   console.log("\n✅ SDK checkpoint smoke tests passed.");
 }
 

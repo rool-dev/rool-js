@@ -7,45 +7,32 @@ import type {
 } from "./files.js";
 import { AclClient, type RoolAclApi } from "./acl.js";
 import { RoolAccountApi } from "./account.js";
+import { RoolInvitesClient, type RoolInvitesApi } from "./invites.js";
 import {
   HubMachineImagesClient,
   RoolMachineImageApi,
   type RoolHubApi,
 } from "./machine-images.js";
-import { EmailAccessClient, type EmailAccessApi } from "./email-access.js";
 import { RoolMachine } from "./machine.js";
 import { throwProblemResponse } from "./problem.js";
 import type { RoolTransport } from "./transport.js";
+import { RoolUserClient, type RoolUserApi } from "./user.js";
+import { RoolVouchersClient, type RoolVouchersApi } from "./vouchers.js";
 import type {
-  AccountInvitePreview,
-  AccountInviteRedemption,
   Greeting,
-  InviteRedemption,
-  MachineCreation,
-  MachineInvitePreview,
   MachineSummary,
-  McpProvider,
+  Pricing,
   RoolAccount,
   RoolClientConfig,
   RoolRequestTokens,
   RoolSession,
-  RoolUser,
   SpeechmaticsToken,
   SpeechmaticsTokenOptions,
-  PlanCatalog,
-  Pricing,
-  UserAccount,
-  UserAppData,
-  UserProfile,
-  Voucher,
-  VoucherClaimResult,
-  VoucherList,
-  VoucherPreview,
-  VoucherUpdate,
 } from "./types.js";
 
 const DEFAULT_API_URL = "https://api.rool.dev";
 const MACHINE_ROUTE_CHANGED_HEADER = "Rool-Machine-Route-Changed";
+const UPSTREAM_RESPONSE_HEADER = "Rool-Upstream-Response";
 const ROUTE_CHANGE_MAX_RETRIES = 6;
 const ROUTE_CHANGE_RETRY_BASE_MS = 150;
 const ROUTE_CHANGE_RETRY_MAX_MS = 5_000;
@@ -68,7 +55,9 @@ export class RoolClient {
   private readonly accounts = new Map<string, RoolAccountApi>();
   readonly events: RoolEvents;
   readonly acl: RoolAclApi;
-  readonly emailAccess: EmailAccessApi;
+  readonly user: RoolUserApi;
+  readonly invites: RoolInvitesApi;
+  readonly vouchers: RoolVouchersApi;
   /** The Rool Hub: what accounts have published for others to copy. */
   readonly hub: RoolHubApi;
 
@@ -79,10 +68,14 @@ export class RoolClient {
     this.identity = config.client;
     this.onAuthInvalidated = config.onAuthInvalidated;
 
-    if (config.getTokens && config.getAccessToken) {
-      throw new Error("getTokens and getAccessToken cannot be used together");
+    if ([config.apiToken !== undefined, !!config.getTokens, !!config.getAccessToken].filter(Boolean).length > 1) {
+      throw new Error("apiToken, getTokens and getAccessToken cannot be used together");
     }
-    if (config.getTokens) {
+    if (config.apiToken !== undefined) {
+      if (!config.apiToken.trim()) throw new Error("apiToken must not be empty");
+      const accessToken = config.apiToken;
+      this.getTokens = async () => ({ accessToken, roolToken: "" });
+    } else if (config.getTokens) {
       this.getTokens = async () => (await config.getTokens!()) ?? undefined;
     } else if (config.getAccessToken) {
       this.getTokens = async () => {
@@ -95,6 +88,9 @@ export class RoolClient {
 
     this.events = createRoolEvents({
       poll: (syncToken, signal) => {
+        if (syncToken === undefined) {
+          return this.request("/v2/events", { signal }, true);
+        }
         const query = new URLSearchParams({ syncToken });
         return this.request(
           `/v2/events?${query}`,
@@ -102,7 +98,6 @@ export class RoolClient {
           true,
         );
       },
-      getSession: () => this.getSession(),
     });
     this.hub = {
       machineImages: new HubMachineImagesClient(this.apiUrl, this.transport()),
@@ -111,37 +106,27 @@ export class RoolClient {
       load: signal => this.requestJson("/v2/acl", { signal }),
       subscribeEvents: listener => this.events.subscribe(listener),
     });
-    this.emailAccess = new EmailAccessClient({
-      request: (path, init) => this.request(path, init),
-      requestJson: <T>(path: string, init?: RequestInit) => this.requestJson<T>(path, init),
+    this.user = new RoolUserClient({
+      ...this.transport(),
       subscribeEvents: (listener) => this.events.subscribe(listener),
     });
+    this.invites = new RoolInvitesClient(this.transport());
+    this.vouchers = new RoolVouchersClient(this.transport());
   }
 
   getSession(): Promise<RoolSession> {
     return this.requestJson("/v2/session");
   }
 
-  async getUser(): Promise<RoolUser> {
-    const { id, email, photoUrl, totalCreditsUsed, createdAt, lastActivity } =
-      await this.requestJson<UserAccount>("/v2/me");
-    return { id, email, photoUrl, totalCreditsUsed, createdAt, lastActivity };
-  }
-
-  async getAccounts(): Promise<RoolAccount[]> {
+  async listAccounts(): Promise<RoolAccount[]> {
     const { accounts } = await this.requestJson<{ accounts: RoolAccount[] }>(
       "/v2/accounts",
     );
     return accounts;
   }
 
-  /** One account the user is a member of; `account_not_found` otherwise. */
-  getAccount(accountId: string): Promise<RoolAccount> {
-    return this.requestJson(`/v2/accounts/${encodeURIComponent(accountId)}`);
-  }
-
-  /** Start a team: a new account with no plan, with the user as its admin. */
-  createTeam(name: string): Promise<RoolAccount> {
+  /** Create a new account with no plan, with the user as its admin. */
+  createAccount(name: string): Promise<RoolAccount> {
     return this.requestJson("/v2/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -157,6 +142,7 @@ export class RoolClient {
     account = new RoolAccountApi(accountId, {
       ...this.transport(),
       subscribeEvents: (listener) => this.events.subscribe(listener),
+      deleted: () => this.accounts.delete(accountId),
     });
     this.accounts.set(accountId, account);
     return account;
@@ -175,46 +161,6 @@ export class RoolClient {
     };
   }
 
-  /** Starts deletion of the signed-in user and the accounts only they belong to. */
-  async deleteUser(): Promise<void> {
-    await this.request("/v2/me", { method: "DELETE" });
-  }
-
-  /** @deprecated Use `deleteUser()`. */
-  deleteAccount(): Promise<void> {
-    return this.deleteUser();
-  }
-
-  getProfile(): Promise<UserProfile> {
-    return this.requestJson("/v2/me/profile");
-  }
-
-  replaceProfile(profile: UserProfile): Promise<UserProfile> {
-    return this.requestJson("/v2/me/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(profile),
-    });
-  }
-
-  getUserAppData(): Promise<UserAppData> {
-    return this.requestJson("/v2/me/app-data");
-  }
-
-  async setUserAppData(key: string, value: unknown): Promise<void> {
-    await this.request(`/v2/me/app-data/${encodeURIComponent(key)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value }),
-    });
-  }
-
-  async deleteUserAppData(key: string): Promise<void> {
-    await this.request(`/v2/me/app-data/${encodeURIComponent(key)}`, {
-      method: "DELETE",
-    });
-  }
-
   /** What Rool sells, for the caller's market: plans, rented machine types,
    *  dollars and what each call costs. Staff may pass `country` to see
    *  another country's market. */
@@ -222,15 +168,6 @@ export class RoolClient {
     if (!options.country) return this.requestJson("/v2/pricing");
     return this.requestJson(
       `/v2/pricing?${new URLSearchParams({ country: options.country })}`,
-    );
-  }
-
-  /** @deprecated Use `getPricing()`. This returns a copy of the plans frozen
-   *  on 30 November 2026 and follows no later change. */
-  getPlans(options: { country?: string } = {}): Promise<PlanCatalog> {
-    if (!options.country) return this.requestJson("/v2/plans");
-    return this.requestJson(
-      `/v2/plans?${new URLSearchParams({ country: options.country })}`,
     );
   }
 
@@ -251,24 +188,8 @@ export class RoolClient {
     });
   }
 
-  /** Providers available to the signed-in user. Currently staff-only during preview. */
-  async listMcpProviders(): Promise<McpProvider[]> {
-    const result = await this.requestJson<{
-      providers: McpProvider[];
-    }>("/v2/mcp-providers");
-    return result.providers;
-  }
-
   listMachines(): Promise<MachineSummary[]> {
     return this.requestJson("/v2/machines");
-  }
-
-  createMachine(settings: MachineCreation): Promise<MachineSummary> {
-    return this.requestJson("/v2/machines", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
-    });
   }
 
   machine(machineId: string): RoolMachine {
@@ -289,65 +210,16 @@ export class RoolClient {
     return machine;
   }
 
-  getInvitePreview(token: string): Promise<MachineInvitePreview> {
-    return this.requestJson(`/v2/invites/${encodeURIComponent(token)}`);
-  }
-
-  redeemInvite(token: string): Promise<InviteRedemption> {
-    return this.requestJson(
-      `/v2/invites/${encodeURIComponent(token)}/redemption`,
-      { method: "POST" },
-    );
-  }
-
-  getTeamInvitePreview(token: string): Promise<AccountInvitePreview> {
-    return this.requestJson(`/v2/account-invites/${encodeURIComponent(token)}`);
-  }
-
-  redeemTeamInvite(token: string): Promise<AccountInviteRedemption> {
-    return this.requestJson(
-      `/v2/account-invites/${encodeURIComponent(token)}/redemption`,
-      { method: "POST" },
-    );
-  }
-
-  /** Look up a voucher by its code without claiming it. */
-  previewVoucher(code: string): Promise<VoucherPreview> {
-    return this.requestJson(`/v2/vouchers/${encodeURIComponent(code)}`);
-  }
-
-  /** Claim a voucher for the current account. */
-  claimVoucher(code: string): Promise<VoucherClaimResult> {
-    return this.requestJson(`/v2/vouchers/${encodeURIComponent(code)}/claim`, {
-      method: "POST",
-    });
-  }
-
-  /** List the current user's claimed and unclaimed vouchers. */
-  listVouchers(): Promise<VoucherList> {
-    return this.requestJson("/v2/me/vouchers");
-  }
-
-  /** Set or clear a voucher's note, or change its archived state. */
-  updateVoucher(voucherId: string, changes: VoucherUpdate): Promise<Voucher> {
-    return this.requestJson(
-      `/v2/me/vouchers/${encodeURIComponent(voucherId)}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(changes),
-      },
-    );
-  }
-
-  /** Mint a new code for an unclaimed voucher. */
-  rotateVoucherCode(voucherId: string): Promise<Voucher> {
-    return this.requestJson(
-      `/v2/me/vouchers/${encodeURIComponent(voucherId)}/code`,
-      {
-        method: "POST",
-      },
-    );
+  /** @internal Raw authenticated request through the SDK transport. */
+  async _request(
+    path: string,
+    init?: RequestInit,
+    allowHttpErrors = false,
+  ): Promise<Response> {
+    if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) {
+      throw new Error(`Request path must be root-relative: ${path}`);
+    }
+    return this.request(path, init, allowHttpErrors);
   }
 
   private async requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -454,7 +326,8 @@ export class RoolClient {
         // A request can outlive its token (refreshed in flight or expired
         // across a sleep), so only a 401 on the current token means the
         // session is gone. A failed refresh here leaves that unknown.
-        if (response.status === 401 && tokens?.accessToken) {
+        // fetchUrl forwards the remote site's status, including its own 401s.
+        if (response.status === 401 && tokens?.accessToken && response.headers.get(UPSTREAM_RESPONSE_HEADER) !== "1") {
           const current = await this.getTokens().catch(() => undefined);
           if (current?.accessToken === tokens.accessToken) {
             void this.onAuthInvalidated?.();
@@ -585,14 +458,14 @@ function sendXmlHttpRequest(
       cleanup();
       reject(
         signal?.reason ??
-          new DOMException("This operation was aborted", "AbortError"),
+        new DOMException("This operation was aborted", "AbortError"),
       );
     };
 
     if (signal?.aborted) {
       reject(
         signal.reason ??
-          new DOMException("This operation was aborted", "AbortError"),
+        new DOMException("This operation was aborted", "AbortError"),
       );
       return;
     }

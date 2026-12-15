@@ -1,13 +1,46 @@
 export { RoolClient, roolSdkVersion } from "./client.js";
-export type { RoolAcl, RoolAclApi, RoolAclView, GlobalAction, AccountAction, MachineAction } from "./acl.js";
+export type { RoolAcl, RoolAclApi, RoolAclView } from "./acl.js";
 export { EmailChangeError, RoolAuthUnavailableError } from "./auth-base.js";
 export type { EmailChangeErrorCode } from "./auth-base.js";
+export type {
+  ApiTokensView,
+  ApiTokensListener,
+  AccountApiTokensApi,
+  ApiToken,
+  ApiTokenGrant,
+  ApiTokenGrantTarget,
+  CreateApiToken,
+  UpdateApiToken,
+  CreatedApiToken,
+  GrantableAction,
+} from "./api-tokens.js";
 export { BrowserAuth } from "./auth-browser.js";
 export type { BrowserAuthConfig } from "./auth-browser.js";
 export { NativeAuth } from "./auth-native.js";
 export type { NativeAuthConfig } from "./auth-native.js";
 export { RoolProblem } from "./problem.js";
 export { RoolAccountApi } from "./account.js";
+export type {
+  AccountInvitesApi,
+  AccountListener,
+  AccountMachinesApi,
+  AccountMembersApi,
+  AccountProvidersApi,
+  AccountProvidersListener,
+  AccountProvidersView,
+  AccountView,
+} from "./account.js";
+export type {
+  RoolUserApi,
+  UserAppDataApi,
+  UserProfileApi,
+} from "./user.js";
+export type {
+  AccountInviteRedemptionApi,
+  MachineInviteRedemptionApi,
+  RoolInvitesApi,
+} from "./invites.js";
+export type { RoolVouchersApi } from "./vouchers.js";
 export { RoolMachineImageApi } from "./machine-images.js";
 export type { MachineImageArchive } from "./machine-image-files.js";
 export type {
@@ -21,14 +54,14 @@ export type {
   RoolHubApi,
 } from "./machine-images.js";
 export type { EmailAccessApi, EmailAccessListener, EmailAccessView } from "./email-access.js";
-export type { AccountInvitesApi, AccountMembersApi } from "./account.js";
+export type {
+  AccountMcpProvidersApi,
+  AccountMcpProvidersListener,
+  AccountMcpProvidersView,
+} from "./mcp-providers.js";
 export { RoolFileError } from "./files.js";
 export type {
-  AgentRequestOptions,
-  MachineAgent,
-  MachineAgentCreateInput,
-  MachineAgentDefinition,
-  MachineAgents,
+  ConversationRequestOptions,
   MachineAssistantFinish,
   MachineConversation,
   MachineConversationCancelOptions,
@@ -37,28 +70,26 @@ export type {
   MachineConversationFollowOptions,
   MachineConversationMetadata,
   MachineConversationListener,
+  MachineAgent,
   MachineConversationMetadataInput,
   MachineConversationPromptOptions,
+  MachineAgentPromptOptions,
   MachineConversationState,
   MachineConversationSummary,
   MachineConversationTurn,
   MachineConversationTurnRole,
   MachineConversationView,
   MachineConversationVisibility,
-  MachinePromptEffort,
   MachineRunEvent,
-} from "./agents.js";
+} from "./conversations.js";
 export { isRoolObjectPath } from "./structured.js";
 export type {
-  RoolAccountEvent,
   RoolClientEvent,
   RoolEvents,
   RoolUserEvent,
 } from "./events.js";
 export type {
   MachineDirectoryCreateOptions,
-  MachineFileAccess,
-  MachineFileAccessAudience,
   MachineFileCapabilities,
   MachineFileCopyOptions,
   MachineFileDeleteMultipleOptions,
@@ -75,20 +106,16 @@ export type {
   MachineFileReadResult,
   MachineFileTransferOptions,
   MachineFileTransferResult,
-  MachineFileTree,
-  MachineFileTreeChange,
-  MachineFileTreeListOptions,
+  MachineFileView,
+  MachineDirectoryView,
+  MachineDirectoryWatchOptions,
   MachineFileUploadProgress,
   MachineFileWriteBody,
   MachineFileWriteOptions,
-  MachineStorageUsage,
 } from "./files.js";
 export type { MachineExecEvent } from "./exec.js";
 export type {
   MachineCheckpointsApi,
-  MachineWebdavCredentialsApi,
-  MachineWebdavCredentialsListener,
-  MachineWebdavCredentialsView,
   MachineExecOptions,
   MachineExecResult,
   MachineInvitesApi,
@@ -123,24 +150,25 @@ export type {
   AccountInvitePreview,
   AccountInviteRedemption,
   AccountMachine,
+  AccountMachineCreation,
+  AccountMcpProvider,
+  AccountMcpProviderAuthentication,
+  AccountMcpProviderAuthenticationSummary,
+  AccountMcpProviderAuthenticationUpdate,
+  AccountMcpProviderList,
   AccountMember,
   AccountRole,
   AutoRecharge,
   UsagePrice,
-  UsagePricing,
   ClientCompatibility,
   CreateAccountInvite,
-  CreateWebdavCredential,
-  CreatedWebdavCredential,
-  WebdavCredential,
-  CreateCustomMcpConnection,
+  CreateAccountMcpProvider,
   CreatedAccountInvite,
   CreateMachineInvite,
-  CreateMcpConnection,
   CreatedMachineInvite,
+  UpdateAccountMcpProvider,
   Voucher,
   VoucherClaimResult,
-  VoucherList,
   VoucherPayload,
   VoucherPreview,
   VoucherUpdate,
@@ -150,6 +178,7 @@ export type {
   MachineCheckpoint,
   MachineCheckpointRestore,
   MachineCreation,
+  MachineCreationResult,
   MachineFetchInit,
   MachineInvite,
   MachineInviteEmailStatus,
@@ -159,12 +188,11 @@ export type {
   MachineMember,
   PendingMachineMember,
   MachineMemberRoleConfiguration,
+  MachineMcpProvider,
   MachineMeta,
   McpAuthorization,
   McpConnection,
-  McpConnectionAuthentication,
   McpConnectionAuthenticationSummary,
-  McpProvider,
   MachineRole,
   MachineSettings,
   MachineResources,
@@ -187,23 +215,17 @@ export type {
   Providers,
   Model,
   ModelCatalog,
-  MachineTypeDefinition,
-  Market,
   Offer,
-  PlanCatalog,
-  PlanDefinition,
   Price,
   PricedPlan,
   Pricing,
   PricingMarket,
   RentedMachineType,
-  TopUpDefinition,
   ModelEffort,
   ModelEffortCost,
   AccountSubscription,
   RoolAccount,
   RoolUser,
-  UserAccount,
   UserAppData,
   EmailAccessAddress,
   UserProfile,
@@ -211,7 +233,6 @@ export type {
   HubMachineImage,
   HubMachineImageDetail,
   HubPublisher,
-  HubPublisherSettings,
   MachineImage,
   MachineImageCopyUpdate,
   MachineImageDefaultChange,

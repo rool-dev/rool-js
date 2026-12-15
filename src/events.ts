@@ -1,18 +1,19 @@
 import { RoolAuthUnavailableError } from "./auth-base.js";
 import { RoolProblem } from "./problem.js";
-import type { RoolSession } from "./types.js";
 
 export type RoolUserEvent =
+  | { type: "maintenance"; message: string; timestamp: number }
   | { type: "acl_changed"; timestamp: number }
+  | { type: "api_tokens_changed"; accountId: string; timestamp: number }
   | { type: "account_changed"; accountId: string; timestamp: number }
   | { type: "profile_changed"; timestamp: number }
   | { type: "email_access_changed"; timestamp: number }
   | { type: "user_app_data_changed"; timestamp: number }
   | { type: "providers_changed"; accountId: string; timestamp: number }
+  | { type: "mcp_providers_changed"; accountId: string; timestamp: number }
   | { type: "machines_changed"; machineId: string; timestamp: number }
   | { type: "machine_members_changed"; machineId: string; timestamp: number }
   | { type: "mcp_connections_changed"; machineId: string; timestamp: number }
-  | { type: "webdav_credentials_changed"; machineId: string; timestamp: number }
   | {
       type: "conversation_changed";
       machineId: string;
@@ -21,11 +22,8 @@ export type RoolUserEvent =
       timestamp: number;
     };
 
-/** @deprecated Use `RoolUserEvent`. */
-export type RoolAccountEvent = RoolUserEvent;
-
 export type RoolClientEvent =
-  { type: "session"; session: RoolSession } | RoolUserEvent;
+  { type: "resync" } | RoolUserEvent;
 
 export interface RoolEvents {
   readonly error: unknown;
@@ -33,8 +31,7 @@ export interface RoolEvents {
 }
 
 interface RoolEventsTransport {
-  poll(syncToken: string, signal: AbortSignal): Promise<Response>;
-  getSession(): Promise<RoolSession>;
+  poll(syncToken: string | undefined, signal: AbortSignal): Promise<Response>;
 }
 
 interface SyncReport {
@@ -73,6 +70,7 @@ export function createRoolEvents(transport: RoolEventsTransport): RoolEvents {
 
 class RoolEventPoller implements RoolEvents {
   private readonly listeners = new Set<(event: RoolClientEvent) => void>();
+  private readonly maintenanceMessages = new Set<string>();
   private abortController: AbortController | null = null;
   private currentError: unknown = null;
 
@@ -105,9 +103,7 @@ class RoolEventPoller implements RoolEvents {
   }
 
   private async run(signal: AbortSignal): Promise<void> {
-    let session = await this.loadSession(signal);
-    if (!session) return;
-    let syncToken = session.syncToken;
+    let syncToken: string | undefined;
     let retryMs = 250;
 
     while (!signal.aborted) {
@@ -115,10 +111,7 @@ class RoolEventPoller implements RoolEvents {
         const response = await this.poll(syncToken, signal);
         if (response.status === 409) {
           await response.arrayBuffer();
-          session = await this.transport.getSession();
-          if (signal.aborted) return;
-          syncToken = session.syncToken;
-          this.emit({ type: "session", session });
+          syncToken = undefined;
           this.currentError = null;
           retryMs = 250;
           continue;
@@ -133,8 +126,10 @@ class RoolEventPoller implements RoolEvents {
 
         const report = parseSyncReport(await response.json());
         if (signal.aborted) return;
-        for (const event of report.events) this.emit(event);
+        const wasBootstrap = syncToken === undefined;
         syncToken = report.syncToken;
+        if (wasBootstrap) this.emit({ type: "resync" });
+        for (const event of report.events) this.emit(event);
         this.currentError = null;
         retryMs = 250;
       } catch (error) {
@@ -149,30 +144,8 @@ class RoolEventPoller implements RoolEvents {
     }
   }
 
-  private async loadSession(signal: AbortSignal): Promise<RoolSession | null> {
-    let retryMs = 250;
-    while (!signal.aborted) {
-      try {
-        const session = await this.transport.getSession();
-        if (signal.aborted) return null;
-        this.emit({ type: "session", session });
-        this.currentError = null;
-        return session;
-      } catch (error) {
-        if (signal.aborted) return null;
-        this.currentError = error;
-        await abortableDelay(
-          isAuthShaped(error) ? AUTH_RETRY_MS : retryMs,
-          signal,
-        );
-        retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
-      }
-    }
-    return null;
-  }
-
   private async poll(
-    syncToken: string,
+    syncToken: string | undefined,
     signal: AbortSignal,
   ): Promise<Response> {
     const pollController = new AbortController();
@@ -189,6 +162,10 @@ class RoolEventPoller implements RoolEvents {
   }
 
   private emit(event: RoolClientEvent): void {
+    if (event.type === "maintenance" && !this.maintenanceMessages.has(event.message)) {
+      this.maintenanceMessages.add(event.message);
+      console.warn(event.message);
+    }
     for (const listener of this.listeners) listener(event);
   }
 }
@@ -212,11 +189,31 @@ function parseSyncReport(value: unknown): SyncReport {
 // Unknown types are dropped, not thrown: a newer server may emit events this
 // build has no use for, and a throw here would stall the poll loop.
 function parseSyncEvent(value: unknown): RoolUserEvent | null {
-  if (!isObject(value) || typeof value.timestamp !== "number") {
-    throw new Error("Invalid event");
+  if (!isObject(value)) throw new Error("Invalid event");
+  switch (value.type) {
+    case "maintenance":
+    case "acl_changed":
+    case "api_tokens_changed":
+    case "account_changed":
+    case "profile_changed":
+    case "email_access_changed":
+    case "user_app_data_changed":
+    case "providers_changed":
+    case "mcp_providers_changed":
+    case "machines_changed":
+    case "machine_members_changed":
+    case "mcp_connections_changed":
+    case "conversation_changed":
+      break;
+    default:
+      return null;
+  }
+  if (typeof value.timestamp !== "number") throw new Error("Invalid event");
+  if (value.type === "maintenance" && typeof value.message === "string") {
+    return { type: value.type, message: value.message, timestamp: value.timestamp };
   }
   if (
-    (value.type === "account_changed" || value.type === "providers_changed") &&
+    (value.type === "account_changed" || value.type === "providers_changed" || value.type === "mcp_providers_changed" || value.type === "api_tokens_changed") &&
     typeof value.accountId === "string"
   ) {
     return {
@@ -236,8 +233,7 @@ function parseSyncEvent(value: unknown): RoolUserEvent | null {
   if (
     (value.type === "machines_changed" ||
       value.type === "machine_members_changed" ||
-      value.type === "mcp_connections_changed" ||
-      value.type === "webdav_credentials_changed") &&
+      value.type === "mcp_connections_changed") &&
     typeof value.machineId === "string"
   ) {
     return {

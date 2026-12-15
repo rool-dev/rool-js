@@ -3,6 +3,7 @@ import test, { beforeEach } from "node:test";
 import { BrowserAuth } from "../src/auth-browser.js";
 import { RoolAuthUnavailableError } from "../src/auth-base.js";
 import { RoolClient } from "../src/client.js";
+import { RoolProblem } from "../src/problem.js";
 
 class MemStorage {
   private readonly values = new Map<string, string>();
@@ -113,6 +114,35 @@ test("recovery after an outage: a later successful refresh restores tokens", asy
     accessToken: "fresh-access",
     roolToken: "fresh-rool",
   });
+});
+
+test("suspension during refresh is a problem, not an outage or sign-out", async () => {
+  const auth = new BrowserAuth({
+    authUrl: AUTH_URL,
+    fetch: fetchStub(() => Response.json({ error: "account_suspended" }, { status: 403 })),
+  });
+  const states: boolean[] = [];
+  auth.onAuthStateChanged((authenticated) => states.push(authenticated));
+
+  for (const remainingMs of [60_000, -1000]) {
+    seedTokens(Date.now() + remainingMs);
+    await assert.rejects(auth.getTokens(), (error) =>
+      error instanceof RoolProblem && error.status === 403 && error.code === "user_suspended",
+    );
+    assert.equal(await auth.isAuthenticated(), true);
+  }
+  assert.deepEqual(states, []);
+});
+
+test("unrelated refresh 403 retains the outage fallback", async () => {
+  seedTokens(Date.now() - 1000);
+  const auth = new BrowserAuth({
+    authUrl: AUTH_URL,
+    fetch: fetchStub(() => new Response("Forbidden", { status: 403 })),
+  });
+
+  await assert.rejects(auth.getTokens(), RoolAuthUnavailableError);
+  assert.equal(await auth.isAuthenticated(), true);
 });
 
 test("rejected refresh clears credentials and reports signed out", async () => {

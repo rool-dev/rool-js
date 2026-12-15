@@ -103,11 +103,6 @@ function fileInfoXml(): string {
       <d:getetag>&quot;created&quot;</d:getetag>
       <d:getlastmodified>Tue, 03 Mar 2026 10:00:00 GMT</d:getlastmodified>
       <d:resourcetype/>
-      <r:access xmlns:r="urn:rool:dav">
-        <r:current-user><r:read/><r:write/></r:current-user>
-        <r:readable-by><r:machine-members/></r:readable-by>
-        <r:writable-by><r:machine-editors/></r:writable-by>
-      </r:access>
     </d:prop></d:propstat>
   </d:response>
 </d:multistatus>`;
@@ -161,11 +156,6 @@ test("Blob uploads use native browser upload progress", async (context) => {
     createdAt: "2026-03-03T10:00:00.000Z",
     lastModified: "Tue, 03 Mar 2026 10:00:00 GMT",
     ownerId: undefined,
-    access: {
-      currentUser: { read: true, write: true },
-      readableBy: ["machine-members"],
-      writableBy: ["machine-editors"],
-    },
   });
 });
 

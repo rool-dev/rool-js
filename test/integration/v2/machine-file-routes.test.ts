@@ -7,6 +7,7 @@ import { RoolFileError, type MachineFilePath } from "../../../src/index.js";
 import { expectFileError } from "./assertions.js";
 import {
   createCheckedFetch,
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
@@ -29,7 +30,7 @@ function stream(body: Uint8Array): ReadableStream<Uint8Array> {
 
 async function main(): Promise<void> {
   const machine = machineCleanup.track(
-    await client.createMachine({
+    await createHomeMachine(client, {
       name: `SDK known-path files ${Date.now()}`,
     }),
   );

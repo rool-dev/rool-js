@@ -2,6 +2,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const smokeTests = [
+  { name: "API token discovery and watching", file: "api-tokens.test.ts" },
+  { name: "API token machine operations", file: "api-token-machines.test.ts" },
+  { name: "API token targets", file: "token-targets.test.ts" },
+  { name: "API token-created machines", file: "created-machine-tokens.test.ts" },
   { name: "machine search", file: "machine-search.test.ts" },
   { name: "user routes", file: "user-routes.test.ts" },
   { name: "speechmatics token", file: "speechmatics-routes.test.ts" },
@@ -17,6 +21,7 @@ const smokeTests = [
     file: "member-invite-routes.test.ts",
   },
   { name: "machine file routes", file: "machine-file-routes.test.ts" },
+  { name: "machine home routes", file: "machine-home-routes.test.ts" },
   {
     name: "machine storage usage",
     file: "machine-storage-routes.test.ts",
@@ -30,8 +35,8 @@ const smokeTests = [
     file: "machine-structured-state.test.ts",
   },
   {
-    name: "stock-agent prompting",
-    file: "machine-agent-routes.test.ts",
+    name: "machine prompting",
+    file: "machine-conversation-routes.test.ts",
   },
   {
     name: "machine filesystem namespace routes",

@@ -1,10 +1,10 @@
 import type { RoolClientEvent } from "./events.js";
 import type { MachineFilePath } from "./files.js";
 import { throwProblemResponse } from "./problem.js";
+import { runRoolLlm } from "./rool-llm.js";
+import type { RoolMachine } from "./machine.js";
 import { jsonRequest } from "./transport.js";
 
-/** @deprecated Effort ids come from `machine.getModels()`. */
-export type MachinePromptEffort = string;
 export type MachineAssistantFinish =
   | "stop"
   | "tool_calls"
@@ -19,7 +19,7 @@ export type MachineConversationVisibility = "private" | "shared";
 
 export type MachineConversationContentPart =
   | { type: "text"; text: string }
-  | { type: "attachment"; path: MachineFilePath; mime?: string }
+  | { type: "attachment"; path: MachineFilePath }
   | {
       type: "tool_call";
       id: string;
@@ -47,13 +47,6 @@ export interface MachineConversationTurn {
   aside?: boolean;
 }
 
-export interface MachineAgentDefinition {
-  /** Instructions added after Rool's built-in machine context. */
-  system: string;
-}
-
-export type MachineAgentCreateInput = MachineAgentDefinition;
-
 export interface MachineConversationMetadataInput {
   name?: string;
   visibility: MachineConversationVisibility;
@@ -70,6 +63,7 @@ export interface MachineConversationState extends MachineConversationMetadata {
 }
 
 export interface MachineConversationSummary extends MachineConversationMetadata {
+  agentId: string;
   id: string;
 }
 
@@ -80,22 +74,21 @@ export type MachineRunEvent =
   | { type: "cancelled" }
   | { type: "error"; code: string; detail: string };
 
-export interface AgentRequestOptions {
+export interface ConversationRequestOptions {
   signal?: AbortSignal;
 }
 
-export interface MachineConversationCreateOptions extends AgentRequestOptions {
+export interface MachineConversationCreateOptions extends ConversationRequestOptions {
   id?: string;
   name?: string;
   visibility?: MachineConversationVisibility;
 }
 
-export interface MachineConversationPromptOptions extends AgentRequestOptions {
+export interface MachineConversationPromptOptions extends ConversationRequestOptions {
   /** A model id from `machine.getModels()`; the catalog's default when omitted. */
   model?: string;
   /** One of `model`'s effort ids, so it needs `model`; its default effort when omitted. */
   effort?: string;
-  readOnly?: boolean;
   attachments?: readonly MachineFilePath[];
   responseSchema?: Record<string, unknown>;
   replaceTurnId?: string;
@@ -103,13 +96,27 @@ export interface MachineConversationPromptOptions extends AgentRequestOptions {
   appInstructions?: string;
 }
 
-export interface MachineConversationFollowOptions extends AgentRequestOptions {
+export type MachineAgentPromptOptions = MachineConversationCreateOptions &
+  Omit<MachineConversationPromptOptions, "replaceTurnId">;
+
+export interface MachineAgent {
+  readonly id: string;
+  readonly machineId: string;
+  conversation(id: string): MachineConversation;
+  /** Create or replace a conversation. */
+  createConversation(options?: MachineConversationCreateOptions): Promise<MachineConversation>;
+  listConversations(options?: ConversationRequestOptions): Promise<MachineConversationSummary[]>;
+  /** Create a conversation and return it when its first prompt is accepted. */
+  prompt(text: string, options?: MachineAgentPromptOptions): Promise<MachineConversation>;
+}
+
+export interface MachineConversationFollowOptions extends ConversationRequestOptions {
   onEvent?: (event: MachineRunEvent) => void;
   /** Fail the stream when no data arrives for this long. Default 30s. */
   stallTimeoutMs?: number;
 }
 
-export type MachineConversationCancelOptions = AgentRequestOptions;
+export type MachineConversationCancelOptions = ConversationRequestOptions;
 
 export interface MachineConversationView {
   readonly turns: readonly MachineConversationTurn[];
@@ -125,64 +132,40 @@ export type MachineConversationListener = (
 
 export interface MachineConversation {
   readonly id: string;
-  readonly agent: MachineAgent;
+  readonly agentId: string;
+  readonly machineId: string;
+  /** Read metadata and turns. */
   get(
-    options?: AgentRequestOptions,
+    options?: ConversationRequestOptions,
   ): Promise<MachineConversationState | undefined>;
-  listTurns(options?: AgentRequestOptions): Promise<MachineConversationTurn[]>;
+  listTurns(options?: ConversationRequestOptions): Promise<MachineConversationTurn[]>;
   watch(listener: MachineConversationListener): () => void;
+  /** Create or replace metadata. */
   replace(
     metadata: MachineConversationMetadataInput,
-    options?: AgentRequestOptions,
+    options?: ConversationRequestOptions,
   ): Promise<MachineConversationMetadata>;
   /** Return conversation-specific instructions; an empty string means none. */
-  getInstructions(options?: AgentRequestOptions): Promise<string>;
+  getInstructions(options?: ConversationRequestOptions): Promise<string>;
   /** Replace conversation-specific instructions; pass an empty string to clear. */
   replaceInstructions(
     instructions: string,
-    options?: AgentRequestOptions,
+    options?: ConversationRequestOptions,
   ): Promise<string>;
   prompt(
     text: string,
     options?: MachineConversationPromptOptions,
   ): Promise<void>;
   follow(options?: MachineConversationFollowOptions): Promise<boolean>;
+  /** Ask the current run to stop. */
   cancel(options?: MachineConversationCancelOptions): Promise<boolean>;
-  rename(name: string | null, options?: AgentRequestOptions): Promise<void>;
-  delete(options?: AgentRequestOptions): Promise<void>;
+  /** Rename while retaining visibility. */
+  rename(name: string | null, options?: ConversationRequestOptions): Promise<void>;
+  /** Delete the conversation and end its run. */
+  delete(options?: ConversationRequestOptions): Promise<void>;
 }
 
-export interface MachineAgent {
-  readonly id: string;
-  readonly definition: MachineAgentDefinition;
-  conversation(id: string): MachineConversation;
-  createConversation(
-    options?: MachineConversationCreateOptions,
-  ): Promise<MachineConversation>;
-  listConversations(
-    options?: AgentRequestOptions,
-  ): Promise<MachineConversationSummary[]>;
-  replace(
-    definition: MachineAgentDefinition,
-    options?: AgentRequestOptions,
-  ): Promise<MachineAgent>;
-  delete(options?: AgentRequestOptions): Promise<void>;
-}
-
-export interface MachineAgents {
-  list(options?: AgentRequestOptions): Promise<MachineAgent[]>;
-  get(
-    id: string,
-    options?: AgentRequestOptions,
-  ): Promise<MachineAgent | undefined>;
-  create(
-    id: string,
-    definition: MachineAgentDefinition,
-    options?: AgentRequestOptions,
-  ): Promise<MachineAgent>;
-}
-
-interface AgentTransport {
+interface ConversationTransport {
   request(
     path: string,
     init?: RequestInit,
@@ -195,8 +178,6 @@ interface AgentTransport {
 type ConversationCollection = {
   conversations: Record<string, MachineConversationMetadata>;
 };
-
-type ConversationInstructions = { instructions: string };
 
 type TurnUpdate = {
   turns: MachineConversationTurn[];
@@ -211,72 +192,36 @@ const WATCH_RETRY_MAX_MS = 5_000;
 // is dead even when the socket never errors (sleep, network switch).
 const RUN_STALL_MS = 30_000;
 
-class MachineAgentState implements MachineAgents {
-  private readonly agents = new Map<string, AgentClient>();
+export class MachineConversations implements MachineAgent {
+  private readonly conversations = new Map<string, ConversationClient>();
+
+  private readonly collectionPath: string;
 
   constructor(
     readonly machineId: string,
-    private readonly machinePath: string,
-    private readonly transport: AgentTransport,
-  ) {}
-
-  async list(options: AgentRequestOptions = {}): Promise<MachineAgent[]> {
-    const { agents } = await this.transport.requestJson<{ agents: string[] }>(
-      `${this.machinePath}/agents`,
-      { signal: options.signal },
-    );
-    return Promise.all(
-      agents.map(async (id) => {
-        const agent = await this.get(id, options);
-        if (!agent) throw new Error(`Listed agent ${id} is unavailable`);
-        return agent;
-      }),
-    );
+    machinePath: string,
+    readonly id: string,
+    private readonly transport: ConversationTransport,
+    private readonly exec: RoolMachine["exec"],
+  ) {
+    this.collectionPath = `${machinePath}/agents/${encodeURIComponent(id)}/conversations`;
   }
 
-  async get(
-    id: string,
-    options: AgentRequestOptions = {},
-  ): Promise<MachineAgent | undefined> {
-    validateId(id, "agentId");
-    const response = await this.transport.request(
-      this.agentPath(id),
-      { signal: options.signal },
-      true,
-    );
-    if (response.status === 404) return undefined;
-    if (!response.ok) await throwProblemResponse(response);
-    return this.agent(id, (await response.json()) as MachineAgentDefinition);
-  }
-
-  async create(
-    id: string,
-    definition: MachineAgentDefinition,
-    options: AgentRequestOptions = {},
-  ): Promise<MachineAgent> {
-    validateId(id, "agentId");
-    validateDefinition(definition);
-    const written = await this.transport.requestJson<MachineAgentDefinition>(
-      this.agentPath(id),
-      jsonRequest("PUT", definition, options.signal),
-    );
-    return this.agent(id, written);
-  }
-
-  conversation(agent: AgentClient, id: string): MachineConversation {
+  conversation(id: string): MachineConversation {
     validateId(id, "conversationId");
-    return agent.cachedConversation(
-      id,
-      () => new ConversationClient(agent, id, this),
-    );
+    let conversation = this.conversations.get(id);
+    if (!conversation) {
+      conversation = new ConversationClient(this.machineId, id, this);
+      this.conversations.set(id, conversation);
+    }
+    return conversation;
   }
 
   async createConversation(
-    agent: AgentClient,
     options: MachineConversationCreateOptions = {},
   ): Promise<MachineConversation> {
     const id = options.id ?? randomId();
-    const conversation = this.conversation(agent, id);
+    const conversation = this.conversation(id);
     await conversation.replace(
       {
         ...(options.name ? { name: options.name } : {}),
@@ -287,60 +232,39 @@ class MachineAgentState implements MachineAgents {
     return conversation;
   }
 
+  async prompt(text: string, options: MachineAgentPromptOptions = {}): Promise<MachineConversation> {
+    const conversation = await this.createConversation(options);
+    await conversation.prompt(text, options);
+    return conversation;
+  }
+
   async listConversations(
-    agent: AgentClient,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<MachineConversationSummary[]> {
     const collection = await this.transport.requestJson<ConversationCollection>(
-      `${this.agentPath(agent.id)}/conversations`,
+      this.collectionPath,
       { signal: options.signal },
     );
     return Object.entries(collection.conversations).map(([id, metadata]) => ({
-      id,
       ...metadata,
+      agentId: this.id,
+      id,
     }));
   }
 
-  async replaceAgent(
-    agent: AgentClient,
-    definition: MachineAgentDefinition,
-    options: AgentRequestOptions = {},
-  ): Promise<MachineAgent> {
-    validateDefinition(definition);
-    const written = await this.transport.requestJson<MachineAgentDefinition>(
-      this.agentPath(agent.id),
-      jsonRequest("PUT", definition, options.signal),
-    );
-    agent.updateDefinition(written);
-    return agent;
-  }
-
-  async deleteAgent(
-    agent: AgentClient,
-    options: AgentRequestOptions = {},
-  ): Promise<void> {
-    await this.transport.request(this.agentPath(agent.id), {
-      method: "DELETE",
-      signal: options.signal,
-    });
-    this.agents.delete(agent.id);
-  }
-
   async getConversation(
-    agentId: string,
     conversationId: string,
-    options: AgentRequestOptions,
+    options: ConversationRequestOptions,
   ): Promise<MachineConversationState | undefined> {
-    const response = await this.transport.request(
-      this.conversationPath(agentId, conversationId),
-      { signal: options.signal },
-      true,
-    );
-    if (response.status === 404) return undefined;
-    if (!response.ok) await throwProblemResponse(response);
-    const metadata = (await response.json()) as MachineConversationMetadata;
+    let metadata: MachineConversationMetadata | undefined;
+    try {
+      metadata = await this.readMetadata(conversationId, options);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && (error.code === "conversation_not_found" || error.code === "agent_not_found")) return undefined;
+      throw error;
+    }
+    if (!metadata) return undefined;
     const update = await this.readTurnUpdate(
-      agentId,
       conversationId,
       undefined,
       options.signal,
@@ -349,13 +273,11 @@ class MachineAgentState implements MachineAgents {
   }
 
   async listTurns(
-    agentId: string,
     conversationId: string,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<MachineConversationTurn[]> {
     return (
       await this.readTurnUpdate(
-        agentId,
         conversationId,
         undefined,
         options.signal,
@@ -364,14 +286,13 @@ class MachineAgentState implements MachineAgents {
   }
 
   async readTurnUpdate(
-    agentId: string,
     conversationId: string,
     after: string | undefined,
     signal: AbortSignal | undefined,
   ): Promise<TurnUpdate> {
     const query = after ? `?${new URLSearchParams({ after }).toString()}` : "";
     return this.transport.requestJson<TurnUpdate>(
-      `${this.conversationPath(agentId, conversationId)}/turns${query}`,
+      `${this.conversationPath(conversationId)}/turns${query}`,
       { signal },
     );
   }
@@ -380,78 +301,84 @@ class MachineAgentState implements MachineAgents {
     return this.transport.subscribeEvents(listener);
   }
 
-  replaceConversation(
-    agentId: string,
+  private async readMetadata(
+    conversationId: string,
+    options: ConversationRequestOptions,
+  ): Promise<MachineConversationMetadata | undefined> {
+    const output = await runRoolLlm(this.exec, ["list", conversationId, "-agent", this.id], options);
+    const result: unknown = JSON.parse(output);
+    if (!isObject(result) || !isObject(result.conversations)) throw new Error("Conversation list returned invalid JSON");
+    if (!Object.hasOwn(result.conversations, conversationId)) return undefined;
+    const metadata = result.conversations[conversationId];
+    if (!isConversationMetadata(metadata)) throw new Error("Conversation metadata returned invalid JSON");
+    return metadata;
+  }
+
+  async replaceConversation(
     conversationId: string,
     metadata: MachineConversationMetadataInput,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<MachineConversationMetadata> {
     validateMetadata(metadata);
-    return this.transport.requestJson(
-      this.conversationPath(agentId, conversationId),
-      jsonRequest("PUT", metadata, options.signal),
-    );
+    try {
+      await runRoolLlm(this.exec, ["new", this.id, "-id", conversationId,
+        ...(metadata.name ? ["-name", metadata.name] : []), ...(metadata.visibility === "shared" ? ["-shared"] : [])], options);
+    } catch (error) {
+      if (!(error instanceof Error) || !("code" in error) || error.code !== "conversation_exists") throw error;
+      await runRoolLlm(this.exec, ["set", conversationId, "-agent", this.id, "name", "-"], { signal: options.signal, stdin: metadata.name ?? "" });
+      await runRoolLlm(this.exec, [metadata.visibility === "shared" ? "share" : "unshare", conversationId, "-agent", this.id], options);
+    }
+    const result = await this.readMetadata(conversationId, options);
+    if (!result) throw new Error(`Conversation ${conversationId} is unavailable`);
+    return result;
   }
 
   async getConversationInstructions(
-    agentId: string,
     conversationId: string,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<string> {
-    const result = await this.transport.requestJson<ConversationInstructions>(
-      `${this.conversationPath(agentId, conversationId)}/instructions`,
-      { signal: options.signal },
-    );
-    return result.instructions;
+    return (await runRoolLlm(this.exec, ["get", conversationId, "-agent", this.id, "instructions"], options)).trim();
   }
 
   async replaceConversationInstructions(
-    agentId: string,
     conversationId: string,
     instructions: string,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<string> {
     validateInstructions(instructions);
-    const result = await this.transport.requestJson<ConversationInstructions>(
-      `${this.conversationPath(agentId, conversationId)}/instructions`,
-      jsonRequest("PUT", { instructions }, options.signal),
-    );
-    return result.instructions;
+    await runRoolLlm(this.exec, ["set", conversationId, "-agent", this.id, "instructions", "-"], { signal: options.signal, stdin: instructions });
+    return instructions.trim();
   }
 
   async deleteConversation(
-    agent: AgentClient,
     conversationId: string,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<void> {
-    await this.transport.request(
-      this.conversationPath(agent.id, conversationId),
-      { method: "DELETE", signal: options.signal },
-    );
-    agent.forgetConversation(conversationId);
+    await runRoolLlm(this.exec, ["delete", conversationId, "-agent", this.id], options);
+    this.conversations.delete(conversationId);
   }
 
-  async prompt(
-    agentId: string,
+  async promptConversation(
     conversationId: string,
     text: string,
     options: MachineConversationPromptOptions,
   ): Promise<void> {
-    if (!text) throw new Error("Prompt text is required");
+    const attachments = options.attachments ?? [];
+    if (!text && attachments.length === 0) {
+      throw new Error("Prompt text or attachments are required");
+    }
     if (options.effort && !options.model) {
       throw new Error("Prompt effort requires a model");
     }
-    const attachments = options.attachments ?? [];
     for (const path of attachments) validateAttachment(path);
 
     const input = {
       content: [
-        { type: "text", text },
+        ...(text ? [{ type: "text" as const, text }] : []),
         ...attachments.map((path) => ({ type: "attachment" as const, path })),
       ],
       ...(options.model ? { model: options.model } : {}),
       ...(options.effort ? { effort: options.effort } : {}),
-      ...(options.readOnly !== undefined ? { readOnly: options.readOnly } : {}),
       ...(options.responseSchema !== undefined
         ? { responseSchema: options.responseSchema }
         : {}),
@@ -462,7 +389,7 @@ class MachineAgentState implements MachineAgents {
         ? { appInstructions: options.appInstructions }
         : {}),
     };
-    const runPath = `${this.conversationPath(agentId, conversationId)}/run`;
+    const runPath = `${this.conversationPath(conversationId)}/run`;
     await this.transport.request(
       runPath,
       jsonRequest("POST", input, options.signal),
@@ -470,11 +397,10 @@ class MachineAgentState implements MachineAgents {
   }
 
   async follow(
-    agentId: string,
     conversationId: string,
     options: MachineConversationFollowOptions = {},
   ): Promise<boolean> {
-    const runPath = `${this.conversationPath(agentId, conversationId)}/run`;
+    const runPath = `${this.conversationPath(conversationId)}/run`;
     const response = await this.transport.request(
       runPath,
       {
@@ -492,18 +418,16 @@ class MachineAgentState implements MachineAgents {
   }
 
   async cancel(
-    agentId: string,
     conversationId: string,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<boolean> {
-    const response = await this.transport.request(
-      `${this.conversationPath(agentId, conversationId)}/run`,
-      { method: "DELETE", signal: options.signal },
-      true,
-    );
-    if (response.status === 404) return false;
-    if (!response.ok) await throwProblemResponse(response);
-    return true;
+    try {
+      const output = await runRoolLlm(this.exec, ["stop", conversationId, "-agent", this.id], options);
+      return output.includes("requested");
+    } catch (error) {
+      if (error instanceof Error && "code" in error && (error.code === "conversation_not_found" || error.code === "agent_not_found" || error.code === "run_not_found")) return false;
+      throw error;
+    }
   }
 
   private async consumeRunEvents(
@@ -541,87 +465,8 @@ class MachineAgentState implements MachineAgents {
     }
   }
 
-  private agent(id: string, definition: MachineAgentDefinition): AgentClient {
-    let agent = this.agents.get(id);
-    if (!agent) {
-      agent = new AgentClient(id, definition, this);
-      this.agents.set(id, agent);
-    } else {
-      agent.updateDefinition(definition);
-    }
-    return agent;
-  }
-
-  private agentPath(agentId: string): string {
-    return `${this.machinePath}/agents/${encodeURIComponent(agentId)}`;
-  }
-
-  private conversationPath(agentId: string, conversationId: string): string {
-    return `${this.agentPath(agentId)}/conversations/${encodeURIComponent(conversationId)}`;
-  }
-}
-
-class AgentClient implements MachineAgent {
-  private currentDefinition: MachineAgentDefinition;
-  private readonly conversations = new Map<string, ConversationClient>();
-
-  constructor(
-    readonly id: string,
-    definition: MachineAgentDefinition,
-    private readonly state: MachineAgentState,
-  ) {
-    this.currentDefinition = definition;
-  }
-
-  get definition(): MachineAgentDefinition {
-    return { ...this.currentDefinition };
-  }
-
-  conversation(id: string): MachineConversation {
-    return this.state.conversation(this, id);
-  }
-
-  createConversation(
-    options?: MachineConversationCreateOptions,
-  ): Promise<MachineConversation> {
-    return this.state.createConversation(this, options);
-  }
-
-  listConversations(
-    options?: AgentRequestOptions,
-  ): Promise<MachineConversationSummary[]> {
-    return this.state.listConversations(this, options);
-  }
-
-  replace(
-    definition: MachineAgentDefinition,
-    options?: AgentRequestOptions,
-  ): Promise<MachineAgent> {
-    return this.state.replaceAgent(this, definition, options);
-  }
-
-  delete(options?: AgentRequestOptions): Promise<void> {
-    return this.state.deleteAgent(this, options);
-  }
-
-  updateDefinition(definition: MachineAgentDefinition): void {
-    this.currentDefinition = definition;
-  }
-
-  cachedConversation(
-    id: string,
-    create: () => ConversationClient,
-  ): ConversationClient {
-    let conversation = this.conversations.get(id);
-    if (!conversation) {
-      conversation = create();
-      this.conversations.set(id, conversation);
-    }
-    return conversation;
-  }
-
-  forgetConversation(id: string): void {
-    this.conversations.delete(id);
+  private conversationPath(conversationId: string): string {
+    return `${this.collectionPath}/${encodeURIComponent(conversationId)}`;
   }
 }
 
@@ -643,21 +488,23 @@ class ConversationClient implements MachineConversation {
   private followRetryMs = 250;
 
   constructor(
-    readonly agent: AgentClient,
+    readonly machineId: string,
     readonly id: string,
-    private readonly state: MachineAgentState,
+    private readonly state: MachineConversations,
   ) {}
 
+  get agentId(): string { return this.state.id; }
+
   get(
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<MachineConversationState | undefined> {
-    return this.state.getConversation(this.agent.id, this.id, options);
+    return this.state.getConversation(this.id, options);
   }
 
   listTurns(
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<MachineConversationTurn[]> {
-    return this.state.listTurns(this.agent.id, this.id, options);
+    return this.state.listTurns(this.id, options);
   }
 
   watch(listener: MachineConversationListener): () => void {
@@ -673,19 +520,17 @@ class ConversationClient implements MachineConversation {
 
   replace(
     metadata: MachineConversationMetadataInput,
-    options?: AgentRequestOptions,
+    options?: ConversationRequestOptions,
   ): Promise<MachineConversationMetadata> {
     return this.state.replaceConversation(
-      this.agent.id,
       this.id,
       metadata,
       options,
     );
   }
 
-  getInstructions(options?: AgentRequestOptions): Promise<string> {
+  getInstructions(options?: ConversationRequestOptions): Promise<string> {
     return this.state.getConversationInstructions(
-      this.agent.id,
       this.id,
       options,
     );
@@ -693,10 +538,9 @@ class ConversationClient implements MachineConversation {
 
   replaceInstructions(
     instructions: string,
-    options?: AgentRequestOptions,
+    options?: ConversationRequestOptions,
   ): Promise<string> {
     return this.state.replaceConversationInstructions(
-      this.agent.id,
       this.id,
       instructions,
       options,
@@ -708,19 +552,19 @@ class ConversationClient implements MachineConversation {
     options: MachineConversationPromptOptions = {},
   ): Promise<void> {
     try {
-      await this.state.prompt(this.agent.id, this.id, text, options);
+      await this.state.promptConversation(this.id, text, options);
     } finally {
       this.requestSync();
     }
   }
 
   follow(options?: MachineConversationFollowOptions): Promise<boolean> {
-    return this.state.follow(this.agent.id, this.id, options);
+    return this.state.follow(this.id, options);
   }
 
   async cancel(options?: MachineConversationCancelOptions): Promise<boolean> {
     try {
-      return await this.state.cancel(this.agent.id, this.id, options);
+      return await this.state.cancel(this.id, options);
     } finally {
       this.requestSync();
     }
@@ -728,7 +572,7 @@ class ConversationClient implements MachineConversation {
 
   async rename(
     name: string | null,
-    options: AgentRequestOptions = {},
+    options: ConversationRequestOptions = {},
   ): Promise<void> {
     const current = await this.get(options);
     if (!current) throw new Error(`Conversation ${this.id} is unavailable`);
@@ -741,8 +585,8 @@ class ConversationClient implements MachineConversation {
     );
   }
 
-  delete(options?: AgentRequestOptions): Promise<void> {
-    return this.state.deleteConversation(this.agent, this.id, options);
+  delete(options?: ConversationRequestOptions): Promise<void> {
+    return this.state.deleteConversation(this.id, options);
   }
 
   private startWatching(): void {
@@ -751,11 +595,11 @@ class ConversationClient implements MachineConversation {
     this.unsubscribeEvents = this.state.subscribeEvents((event) => {
       const matchesConversation =
         event.type === "conversation_changed" &&
-        event.machineId === this.state.machineId &&
-        event.agentId === this.agent.id &&
+        event.machineId === this.machineId &&
+        event.agentId === this.agentId &&
         event.conversationId === this.id;
-      if (event.type === "session" || matchesConversation) {
-        if (!this.followTask || event.type === "session") this.requestSync();
+      if (event.type === "resync" || matchesConversation) {
+        if (!this.followTask || event.type === "resync") this.requestSync();
       }
     });
     this.requestSync();
@@ -803,7 +647,6 @@ class ConversationClient implements MachineConversation {
       try {
         const after = this.turns.at(-1)?.id;
         const update = await this.state.readTurnUpdate(
-          this.agent.id,
           this.id,
           after,
           controller.signal,
@@ -864,7 +707,7 @@ class ConversationClient implements MachineConversation {
   private async runFollow(controller: AbortController): Promise<void> {
     let streamFailed: Error | null = null;
     try {
-      await this.state.follow(this.agent.id, this.id, {
+      await this.state.follow(this.id, {
         signal: controller.signal,
         onEvent: (event) => {
           if (event.type === "output.delta") {
@@ -915,14 +758,6 @@ class ConversationClient implements MachineConversation {
   }
 }
 
-export function createMachineAgents(
-  machineId: string,
-  machinePath: string,
-  transport: AgentTransport,
-): MachineAgents {
-  return new MachineAgentState(machineId, machinePath, transport);
-}
-
 function parseRunEvent(line: string): MachineRunEvent | undefined {
   const value: unknown = JSON.parse(line);
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -950,10 +785,14 @@ function parseRunEvent(line: string): MachineRunEvent | undefined {
   return undefined;
 }
 
-function validateDefinition(definition: MachineAgentDefinition): void {
-  if (!definition || typeof definition.system !== "string") {
-    throw new Error("Agent system instructions must be a string");
-  }
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isConversationMetadata(value: unknown): value is MachineConversationMetadata {
+  return isObject(value) && (value.name === undefined || typeof value.name === "string") &&
+    (value.visibility === "private" || value.visibility === "shared") && typeof value.createdAt === "string" &&
+    typeof value.updatedAt === "string" && typeof value.isRunning === "boolean";
 }
 
 function validateMetadata(metadata: MachineConversationMetadataInput): void {
@@ -962,6 +801,9 @@ function validateMetadata(metadata: MachineConversationMetadataInput): void {
   }
   if (metadata.name !== undefined && typeof metadata.name !== "string") {
     throw new Error("Conversation name must be a string");
+  }
+  if (metadata.name !== undefined && (!metadata.name || metadata.name.trim() !== metadata.name || [...metadata.name].length > 255)) {
+    throw new Error("Conversation name must be non-empty, have no surrounding whitespace, and not exceed 255 characters");
   }
 }
 
@@ -972,12 +814,14 @@ function validateInstructions(instructions: string): void {
 }
 
 function validateAttachment(path: MachineFilePath): void {
-  const supported =
-    path.startsWith("/space/") || path.startsWith("/rool-drive/");
-  if (!supported) {
-    throw new Error(
-      `Prompt attachments must be under /space or /rool-drive: ${path}`,
-    );
+  if (
+    typeof path !== "string" ||
+    !path.startsWith("/") ||
+    path.length <= 1 ||
+    path.includes("\0") ||
+    path.slice(1).split("/").some((segment) => !segment || segment === "." || segment === "..")
+  ) {
+    throw new Error(`Invalid attachment path: ${path}`);
   }
 }
 

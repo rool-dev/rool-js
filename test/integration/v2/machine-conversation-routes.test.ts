@@ -1,5 +1,5 @@
 /**
- * Local integration test for SDK agents, conversations, and run streaming.
+ * Local integration test for SDK machine conversations and run streaming.
  */
 
 import assert from "node:assert/strict";
@@ -13,17 +13,18 @@ import {
 } from "../../../src/index.js";
 import {
   createCheckedFetch,
+  createHomeMachine,
   createTestClient,
   MachineCleanup,
   runSmokeTest,
 } from "./harness.js";
 
 const checkedFetch = createCheckedFetch();
-const normalConversationId = `sdk-agent-${Date.now()}`;
+const normalConversationId = `sdk-conversation-${Date.now()}`;
 const cancelledConversationId = `sdk-cancel-${Date.now()}`;
 let runPosts = 0;
 let runStreams = 0;
-let runDeletes = 0;
+let runStops = 0;
 let cancellationFollowStarted = () => {};
 const cancellationFollowReady = new Promise<void>((resolve) => {
   cancellationFollowStarted = resolve;
@@ -33,16 +34,17 @@ const observingFetch: typeof fetch = async (input, init) => {
   const url = new URL(
     typeof input === "string" || input instanceof URL ? input : input.url,
   );
-  const isRun = /\/agents\/[^/]+\/conversations\/[^/]+\/run$/.test(
+  const isRun = /\/machines\/[^/]+\/agents\/[^/]+\/conversations\/[^/]+\/run$/.test(
     url.pathname,
   );
   const response = await checkedFetch(input, init);
+  if (url.pathname.endsWith("/exec") && JSON.parse(String(init?.body)).command.includes("'stop'")) runStops++;
   if (!isRun) return response;
 
   if (init?.method === "POST") {
     runPosts++;
   } else if (init?.method === "DELETE") {
-    runDeletes++;
+    assert.fail("SDK cancellation must use exec");
   } else if (response.status === 200) {
     assert(
       response.headers.get("Content-Type")?.startsWith("application/x-ndjson"),
@@ -98,9 +100,9 @@ async function promptAndFollow(
 }
 
 async function main(): Promise<void> {
-  const account = await client.getUser();
+  const account = await client.user.get();
   const created = machineCleanup.track(
-    await client.createMachine({ name: `SDK agent routes ${Date.now()}` }),
+    await createHomeMachine(client, { name: `SDK conversation routes ${Date.now()}` }),
   );
   const machine = client.machine(created.id);
 
@@ -116,37 +118,25 @@ async function main(): Promise<void> {
     effort: defaultModel.efforts[0].id,
   };
 
-  console.log("Reading the stock agent without watching files...");
-  assert.equal(machine.files.isWatching, false);
-  const stock = await machine.agents.get("rool");
-  assert(stock);
-  assert.deepEqual(stock.definition, { system: "" });
-  assert.equal(
-    (await machine.agents.list()).some((agent) => agent.id === "rool"),
-    true,
-  );
-
-  console.log("Creating and replacing a custom agent through item PUT...");
-  const customId = `custom-${Date.now()}`;
-  const custom = await machine.agents.create(customId, {
-    system: "Answer every request in one short sentence.",
-  });
-  assert.deepEqual(custom.definition, {
-    system: "Answer every request in one short sentence.",
-  });
-  const replaced = await custom.replace({
-    system: "Give direct and brief answers.",
-  });
-  assert.deepEqual(replaced.definition, {
-    system: "Give direct and brief answers.",
-  });
 
   console.log("Creating and replacing conversation metadata...");
-  const explicit = await replaced.createConversation({
+  const agent = await machine.agent("rool");
+  const explicit = await agent.createConversation({
     id: `explicit-${Date.now()}`,
     name: "Explicit conversation",
     visibility: "private",
   });
+  const agents = await machine.listAgents();
+  assert(agents.some(agent => agent.id === "rool"));
+  const base = agents.find(agent => agent.id === "base");
+  assert(base);
+  assert.equal(await machine.agent("base"), base);
+  const other = await base.createConversation({ id: explicit.id, name: "Base chat" });
+  assert.equal(other.agentId, "base");
+  const row = (await base.listConversations()).find(c => c.id === explicit.id);
+  assert.equal(row?.agentId, "base");
+  assert.equal(row?.name, "Base chat");
+  await other.delete();
   const initialConversation = await explicit.get();
   assert(initialConversation);
   assert.equal(initialConversation.name, "Explicit conversation");
@@ -167,7 +157,7 @@ async function main(): Promise<void> {
   assert.equal((await explicit.get())?.visibility, "shared");
   assert.equal(await explicit.getInstructions(), customInstructions);
   assert.equal(await explicit.replaceInstructions(""), "");
-  const listedConversation = (await replaced.listConversations()).find(
+  const listedConversation = (await agent.listConversations()).find(
     (conversation) => conversation.id === explicit.id,
   );
   assert(listedConversation);
@@ -179,7 +169,8 @@ async function main(): Promise<void> {
 
   console.log("Starting a detached prompt and following its run stream...");
   const events: MachineRunEvent[] = [];
-  const normal = stock.conversation(normalConversationId);
+  const normal = agent.conversation(normalConversationId);
+  assert.equal(normal.machineId, machine.id);
   const completed = await promptAndFollow(
     normal,
     "Without using tools, say hello in one sentence.",
@@ -192,7 +183,6 @@ async function main(): Promise<void> {
   assert.notEqual(completed.assistant.finish, "tool_calls");
   assert(turnText(completed.assistant).length > 0);
   assert(events.some((event) => event.type === "completed"));
-  assert.equal(machine.files.isWatching, false);
 
   console.log("Following matching tool calls and results...");
   const toolMarker = `sdk-tool-result-${Date.now()}`;
@@ -223,7 +213,7 @@ async function main(): Promise<void> {
   assert(contentText(toolResult.content.content).includes(toolMarker));
 
   console.log("Settling structured output as one JSON content part...");
-  const structured = await replaced.createConversation({
+  const structured = await agent.createConversation({
     id: `structured-${Date.now()}`,
     visibility: "private",
   });
@@ -247,7 +237,7 @@ async function main(): Promise<void> {
   assert.deepEqual(structuredPart.value, { answer: 7 });
 
   console.log("Watching one conversation through catch-up and live output...");
-  const watched = await stock.createConversation({
+  const watched = await agent.createConversation({
     id: `watched-${Date.now()}`,
     visibility: "private",
   });
@@ -362,7 +352,7 @@ async function main(): Promise<void> {
   );
 
   console.log("Cancelling a followed run through DELETE on its fixed path...");
-  const cancelling = stock.conversation(cancelledConversationId);
+  const cancelling = agent.conversation(cancelledConversationId);
   const cancelledEvents: MachineRunEvent[] = [];
   await cancelling.prompt(
     "Without using tools, write a detailed 2,000 word essay about ocean currents.",
@@ -370,7 +360,7 @@ async function main(): Promise<void> {
   );
   assert.equal((await cancelling.get())?.isRunning, true);
   assert.equal(
-    (await stock.listConversations()).find(
+    (await agent.listConversations()).find(
       (conversation) => conversation.id === cancelledConversationId,
     )?.isRunning,
     true,
@@ -398,7 +388,7 @@ async function main(): Promise<void> {
   assert(cancelledEvents.some((event) => event.type === "cancelled"));
   assert.equal((await cancelling.get())?.isRunning, false);
   assert.equal(
-    (await stock.listConversations()).find(
+    (await agent.listConversations()).find(
       (conversation) => conversation.id === cancelledConversationId,
     )?.isRunning,
     false,
@@ -409,14 +399,12 @@ async function main(): Promise<void> {
   assert.equal(await explicit.get(), undefined);
   await watched.delete();
   await structured.delete();
-  await replaced.delete();
-  assert.equal(await machine.agents.get(customId), undefined);
 
   assert.equal(runPosts, 12);
   assert.equal(runStreams, 10);
-  assert.equal(runDeletes, 2);
+  assert.equal(runStops, 2);
 
-  console.log("\n✅ SDK agent route smoke tests passed.");
+  console.log("\n✅ SDK conversation route smoke tests passed.");
 }
 
 runSmokeTest(main, () => machineCleanup.cleanup());

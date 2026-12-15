@@ -67,11 +67,11 @@ test("login and signup use hosted auth and preserve invite metadata", async () =
   assert.equal(login.searchParams.get("flow"), "login");
   assert.equal(login.searchParams.get("email_link_version"), "2");
   assert.equal(login.searchParams.get("code_challenge_method"), "S256");
-  await provider.signup("Rool", { invite: "team-invite-token", rvid: "visit-id" });
+  await provider.signup("Rool", { invite: "account-invite-token", rvid: "visit-id" });
   const signup = new URL(opened[1]);
   assert.equal(signup.searchParams.get("flow"), "signup");
   assert.equal(signup.searchParams.get("email_link_version"), "2");
-  assert.equal(signup.searchParams.get("invite"), "team-invite-token");
+  assert.equal(signup.searchParams.get("invite"), "account-invite-token");
   assert.equal(signup.searchParams.get("rvid"), "visit-id");
 });
 

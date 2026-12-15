@@ -46,7 +46,29 @@ test("reports invalidated authentication after a 401", async () => {
       ),
   });
 
-  await assert.rejects(() => client.getUser());
+  await assert.rejects(() => client.user.get());
+  assert.equal(invalidations, 1);
+});
+
+test("fetchUrl invalidates authentication only for Rool's own 401", async () => {
+  let invalidations = 0;
+  let response = new Response("Remote sign-in required", {
+    status: 401,
+    headers: { "Rool-Upstream-Response": "1" },
+  });
+  const client = new RoolClient({
+    getAccessToken: () => "access-token",
+    onAuthInvalidated: () => { invalidations++; },
+    fetch: async () => response,
+  });
+  const machine = client.machine("machine");
+  const upstream = await machine.fetchUrl("https://example.test/");
+  assert.equal(upstream.status, 401);
+  assert.equal(await upstream.text(), "Remote sign-in required");
+  assert.equal(invalidations, 0);
+
+  response = Response.json({ code: "invalid_authentication" }, { status: 401 });
+  assert.equal((await machine.fetchUrl("https://example.test/")).status, 401);
   assert.equal(invalidations, 1);
 });
 
@@ -74,7 +96,7 @@ test("does not report invalidated authentication after a 5xx", async () => {
       ),
   });
 
-  await assert.rejects(() => client.getUser());
+  await assert.rejects(() => client.user.get());
   assert.equal(invalidations, 0);
 });
 

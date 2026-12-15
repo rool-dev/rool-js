@@ -35,7 +35,8 @@ export interface RoolAccount {
   name: string | null;
   /** Whether this is the user's home, which they choose with `makeHome`. */
   home: boolean;
-  role: "admin" | "member";
+  /** The caller's account role; null for an API token. */
+  role: AccountRole | null;
   /** The most the user may spend on the account in any 24 hours; null for no cap. */
   dailyLimitUsd: number | null;
   /** The user's charges on the account in the last 24 hours; 0 on an account with one member. */
@@ -71,26 +72,6 @@ export interface RoolAccount {
 export interface AutoRecharge {
   thresholdUsd: number;
   amountUsd: number;
-}
-
-/** @deprecated The user mixed with their home account. Use `RoolUser` and `RoolAccount`. */
-export interface UserAccount {
-  id: string;
-  email: string;
-  photoUrl: string | null;
-  /** @deprecated Use `RoolAccount.plan`. */
-  plan: RoolPlan;
-  /** @deprecated Use `RoolAccount.balanceCredits`. */
-  creditsBalance: number;
-  totalCreditsUsed: number;
-  createdAt: string;
-  lastActivity: string | null;
-  /** @deprecated Use `RoolAccount.refilledAt`. */
-  processedAt: string;
-  /** @deprecated Use `RoolAccount.subscription`. */
-  stripeStatus: string | null;
-  /** @deprecated Use `RoolAccount.subscription`. */
-  subscription: AccountSubscription | null;
 }
 
 export interface EmailAccessAddress {
@@ -154,11 +135,6 @@ export interface Price {
   currency: string;
 }
 
-/** @deprecated Use `PricingMarket`, from `getPricing()`. */
-export type Market =
-  | { kind: "stripe"; currency: string; forSale: boolean; teams: boolean }
-  | { kind: "apple"; forSale: boolean; teams: boolean };
-
 /** How something is bought in the caller's market: a price on the web, or a
  *  product in the App Store, whose price comes from StoreKit. */
 export interface Offer {
@@ -167,63 +143,6 @@ export interface Offer {
    *  price includes it. */
   taxOnTop: boolean;
   appleProductId: string | null;
-}
-
-/** @deprecated Use `PricedPlan`, from `getPricing()`. */
-export interface PlanDefinition {
-  id: string;
-  /** Server-written; render it as-is. */
-  name: string;
-  /** The monthly subscription in the caller's market; null for a plan not
-   *  sold there, such as a free one. */
-  subscription: Omit<Offer, "taxOnTop"> | null;
-  /** Plan ids to offer this plan's subscribers, cheapest first. Stepping down
-   *  goes through the store's subscription management. */
-  upgrades: string[];
-  startCredits: number;
-  hourlyCredits: number;
-  /** The refill stops here; top-ups may go above it. */
-  maxCredits: number;
-  /** Machines the account may pay for; null for no limit. */
-  maxMachines: number | null;
-  machine: {
-    type: string;
-    memoryMib: number;
-    vcpus: number;
-    storageBytes: number;
-  };
-  customHostname: boolean;
-  mcp: boolean;
-  /** Whether machines the account pays for can edit machine images. Running
-   *  one, and copying one from the Rool Hub, need no plan. */
-  machineImages: boolean;
-}
-
-/** @deprecated The credit pack is no longer sold; dollars are, see `Pricing.dollars`. */
-export interface TopUpDefinition extends Omit<Offer, "taxOnTop"> {
-  id: string;
-  credits: number;
-}
-
-/** @deprecated Use `RentedMachineType`, from `getPricing()`. */
-export interface MachineTypeDefinition {
-  type: string;
-  memoryMib: number;
-  vcpus: number;
-  storageBytes: number;
-  monthlyRent: Price;
-  /** False for a type that cannot be chosen yet. */
-  available: boolean;
-}
-
-/** @deprecated Use `Pricing`, from `getPricing()`. This is the frozen copy
- *  `getPlans()` returns. */
-export interface PlanCatalog {
-  market: Market;
-  plans: PlanDefinition[];
-  topUps: TopUpDefinition[];
-  machineTypes: MachineTypeDefinition[];
-  usage: UsagePricing;
 }
 
 /** What Rool sells, for the caller's market: plans, rented machine types,
@@ -271,7 +190,7 @@ export interface PricingMarket {
   subscriptions: boolean;
   /** Dollar top-ups, which are sold on the web only (`top_up_not_available`). */
   dollars: boolean;
-  /** Whether the caller may start a team (`team_not_available`). */
+  /** Whether the caller may create another account (`team_not_available`). */
   teams: boolean;
 }
 
@@ -320,15 +239,6 @@ export interface RentedMachineType {
   monthlyRent: Price;
 }
 
-/** @deprecated Use `Pricing.usage` and `Pricing.dollars.usdPerCredit`. */
-export interface UsagePricing {
-  currency: "USD";
-  /** A credit's worth, for showing a price in Rool.app's unit. */
-  usdPerCredit: number;
-  /** Every model first, then the other items, in display order. */
-  prices: UsagePrice[];
-}
-
 export type UsagePrice = { id: string; name: string } & (
   | {
       kind: "tokens";
@@ -345,7 +255,7 @@ export interface ModelCatalog {
   models: Model[];
 }
 
-export type MachineRole = "owner" | "admin" | "editor" | "viewer";
+export type MachineRole = "editor" | "viewer";
 export type MachineLifecycleState = "active" | "locked";
 export type MachineMeta = Record<string, unknown>;
 
@@ -360,8 +270,8 @@ export interface MachineSummary {
   theme: MachineTheme | null;
   /** The machine's own icon, a data URI of a WebP, PNG or JPEG picture; null without one. */
   icon: string | null;
-  role: MachineRole;
-  ownerId: string;
+  /** The caller's machine role; null for an API token. */
+  role: MachineRole | null;
   /** The account that pays for the machine. */
   accountId: string;
   /** The account that pays for the user's work on it: the machine's account
@@ -380,38 +290,26 @@ export interface MachineSummary {
   machineImage: MachineImageRef | null;
 }
 
-export interface WebdavCredential {
-  id: string;
-  userId: string;
-  name: string;
-  url: string;
-  username: string;
-  createdAt: string;
-  lastUsedAt: string | null;
-}
-
-export interface CreateWebdavCredential {
-  name: string;
-}
-
-export interface CreatedWebdavCredential extends WebdavCredential {
-  password: string;
-}
-
 export interface MachineSettings {
   name: string;
 }
 
-export interface MachineCreation extends MachineSettings {
+export interface AccountMachineCreation extends MachineSettings {
   /** A type from `Pricing.machineTypes` rents the machine; without one it
    *  takes one of the plan's free machines. Required on an account with no
    *  plan, where a copy defaults to the original's. */
   type?: string | null;
-  /** An account the user is on the roster of; by default their home account
-   *  (a duplicate goes where its original's work is paid from). */
-  accountId?: string | null;
   /** A machine image of the paying account to boot on; the stock system by default. */
   machineImageId?: string | null;
+}
+
+/** Creation always returns the ID. Without machine.read, a token receives no summary. */
+export type MachineCreationResult = MachineSummary | { id: string };
+
+/** Settings for duplicating a machine. */
+export interface MachineCreation extends Pick<AccountMachineCreation, "name" | "type"> {
+  /** An account the user administers; by default where the original's work is paid from. */
+  accountId?: string | null;
 }
 
 export interface MachineCheckpoint {
@@ -479,7 +377,7 @@ export interface MachineMemberRoleConfiguration {
   role: MachineRole;
 }
 
-export type MachineInviteRole = Exclude<MachineRole, "owner">;
+export type MachineInviteRole = MachineRole;
 export type MachineInviteEmailStatus =
   "sent" | "not_configured" | "failed" | "cooldown" | "rate_limited";
 
@@ -487,7 +385,9 @@ export interface MachineInvite {
   id: string;
   role: MachineInviteRole;
   email: string | null;
-  createdById: string;
+  createdById: string | null;
+  /** Present when an API token created the invite. */
+  createdByTokenId?: string;
   createdAt: string;
   expiresAt: string;
   maxUses: number | null;
@@ -514,18 +414,62 @@ export interface MachineInvitePreview {
   inviterName: string | null;
 }
 
-export interface McpProvider {
+export type AccountMcpProviderAuthentication =
+  | { type: "none" }
+  | { type: "headers"; headers: Record<string, string> }
+  | { type: "oauth"; clientId?: string; clientSecret?: string; scopes?: string[] };
+
+export type AccountMcpProviderAuthenticationUpdate =
+  | { type: "none" }
+  | { type: "headers"; headers: Record<string, string> }
+  | { type: "oauth"; clientId?: string | null; clientSecret?: string | null; scopes?: string[] | null };
+
+export type AccountMcpProviderAuthenticationSummary =
+  | { type: "none" }
+  | { type: "headers"; headerNames: string[] }
+  | { type: "oauth"; clientId?: boolean; clientSecret?: boolean; scopes?: string[] };
+
+export interface AccountMcpProvider {
+  id: string;
+  name: string;
+  defaultConnectionName: string;
+  description: string;
+  hostname: string;
+  authentication: AccountMcpProviderAuthenticationSummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AccountMcpProviderList {
+  providers: AccountMcpProvider[];
+  oauthRedirectUri?: string;
+  oauthClientMetadataUrl?: string;
+}
+
+export interface CreateAccountMcpProvider {
+  name: string;
+  defaultConnectionName: string;
+  description?: string;
+  url: string;
+  authentication: AccountMcpProviderAuthentication;
+}
+
+export interface UpdateAccountMcpProvider {
+  name?: string;
+  description?: string;
+  authentication?: AccountMcpProviderAuthenticationUpdate;
+}
+
+export interface MachineMcpProvider {
   id: string;
   name: string;
   description: string;
-  logoUrl: string;
+  logoUrl?: string;
+  source: "builtin" | "account";
+  authenticationKind: "none" | "headers" | "oauth";
+  defaultConnectionName?: string;
+  hostname?: string;
 }
-
-export type McpConnectionAuthentication =
-  | { type: "none" }
-  | { type: "headers"; headers: Record<string, string> }
-  | { type: "oauth"; clientId?: never; clientSecret?: never }
-  | { type: "oauth"; clientId: string; clientSecret: string };
 
 export type McpConnectionAuthenticationSummary =
   | { type: "none" }
@@ -544,24 +488,12 @@ export interface McpConnection {
   name: string;
   description?: string;
   hostname: string;
-  /** @deprecated Use hostname. This contains only the hostname, not the full endpoint URL. */
-  url: string;
   logoUrl?: string;
+  providerId?: string;
   authentication: McpConnectionAuthenticationSummary;
   createdAt: string;
   updatedAt: string;
 }
-
-export interface CreateCustomMcpConnection {
-  name: string;
-  /** Optional description, at most 160 characters after whitespace normalization. */
-  description?: string;
-  /** Full HTTPS endpoint URL. Responses expose only its hostname. */
-  url: string;
-  authentication: McpConnectionAuthentication;
-}
-
-export type CreateMcpConnection = CreateCustomMcpConnection;
 
 export interface McpAuthorization {
   /** Opaque identifier unique to this OAuth start, not the OAuth state. */
@@ -592,7 +524,6 @@ export interface AccountMachine {
   id: string;
   name: string;
   hostname: string;
-  ownerId: string;
   /** The admin's own role on it; null when they are not a member. */
   role: MachineRole | null;
   memberCount: number;
@@ -610,7 +541,7 @@ export interface AccountMachine {
   machineImage: MachineImageRef | null;
 }
 
-/** A machine a team invite puts its taker on when they accept. */
+/** A machine an account invite puts its taker on when they accept. */
 export interface AccountInviteMachine {
   machineId: string;
   role: MachineInviteRole;
@@ -633,11 +564,11 @@ export interface CreateAccountInvite {
   email?: string | null;
   expiresInDays?: number | null;
   maxUses?: number | null;
-  /** Machines of the team its taker lands on; `machine_not_on_account` for any other, `account_invite_not_found` on a closed invite. */
+  /** Machines of the account its taker lands on; `machine_not_on_account` for any other, `account_invite_not_found` on a closed invite. */
   machines?: AccountInviteMachine[];
 }
 
-/** Someone a team invite will put on the machine when they accept it. */
+/** Someone an account invite will put on the machine when they accept it. */
 export interface PendingMachineMember {
   inviteId: string;
   email: string | null;
@@ -694,10 +625,6 @@ export interface Voucher {
   note: string | null;
   /** Set when the holder has hidden this voucher; the code still claims */
   archivedAt: string | null;
-}
-
-export interface VoucherList {
-  vouchers: Voucher[];
 }
 
 /** Changes to a voucher's bookkeeping. Undefined leaves a field as it is;
@@ -789,6 +716,8 @@ export interface RoolClientIdentity {
 
 export interface RoolClientConfig {
   apiUrl?: string;
+  /** Account API token, sent as Bearer authentication without a user session. */
+  apiToken?: string;
   /** Supply access and Rool tokens from an auth client. */
   getTokens?: () =>
     | RoolRequestTokens
@@ -868,6 +797,7 @@ export interface MachineImage extends MachineImageSettings {
   /** Its name in the Hub, after its publisher's handle; null before its first
    *  submission, fixed from then on. */
   slug: string | null;
+  publisher: { handle: string; name: string } | null;
   /** Newest first. */
   revisions: MachineImageRevisionSummary[];
 }
@@ -890,29 +820,17 @@ export interface MachineImageRevision extends MachineImageSettings {
 export interface MachineImageSubmit {
   /** The default revision when left out. */
   revision?: number;
-  /** What the account publishes as, unique across Rool. Required until the
-   *  account has one; fixed once a submission is approved. */
+  /** The submitter's public profile handle and name, if not already set. */
   handle?: string;
-  /** Shown with the machine image. Required until the account has one, and
-   *  may change with any submission. */
   publisherName?: string;
   /** Made from the machine image's name when left out. */
   slug?: string;
 }
 
-/** What an account publishes to the Hub as. */
-export interface HubPublisherSettings {
-  handle: string;
-  name: string;
-  /** Until a submission is approved the handle is only held, and given back
-   *  when nothing waits for review. */
-  approved: boolean;
-}
-
 export interface HubPublisher {
   handle: string;
   name: string;
-  /** When the account was made. */
+  /** When the user joined Rool. */
   since: string;
 }
 
@@ -944,6 +862,7 @@ export interface HubMachineImage extends MachineImageSettings {
   publisher: HubPublisher;
   /** Published by Rool. */
   official: boolean;
+  showcased: boolean;
   hasIcon: boolean;
   publishedAt: string;
   /** Other accounts with a copy. */

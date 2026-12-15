@@ -29,12 +29,22 @@ function recordingClient(reply: (path: string, method: string) => unknown) {
 
 const machineImage: MachineImage = {
   id: "img/1", name: "Data", description: "For data work.", defaultRevision: 1,
-  copiedFromId: "hub1", copiedFromPublishedRevision: 2, publishedRevision: null, slug: null,
+  copiedFromId: "hub1", copiedFromPublishedRevision: 2, publishedRevision: null, slug: null, publisher: null,
   revisions: [{
     revision: 1, stepCount: 2, fileCount: 0, parentRevision: null, createdAt: "2026-11-25T10:00:00.000Z", createdBy: "user",
     machines: 1, copiedFromRevision: 1, review: null,
   }],
 };
+
+test("duplicate sends only the name, account and machine type", async () => {
+  const { client, requests } = recordingClient(() => ({ id: "copy" }));
+  const settings = { name: "Copy", accountId: "account", type: "R1" };
+  // @ts-expect-error Image selection is only supported by create().
+  await client.machine("original").duplicate({ ...settings, machineImageId: "img" });
+  assert.deepEqual(requests, [
+    { path: "/v2/machines/original/duplicate", method: "POST", body: settings },
+  ]);
+});
 
 test("an account lists its machine images and copies one from the Hub", async () => {
   const { client, requests } = recordingClient((_path, method) =>
@@ -46,16 +56,6 @@ test("an account lists its machine images and copies one from the Hub", async ()
     { path: "/v2/accounts/acc%2F1/machine-images", method: "GET", body: undefined },
     { path: "/v2/accounts/acc%2F1/machine-images", method: "POST", body: { from: "hub1" } },
   ]);
-});
-
-test("an account says what it publishes to the Hub as", async () => {
-  let publisher: unknown = null;
-  const { client, requests } = recordingClient(() => ({ publisher }));
-  const { machineImages } = client.account("acc/1");
-  assert.equal(await machineImages.getPublisher(), null);
-  publisher = { handle: "crafts", name: "The Crafts", approved: false };
-  assert.deepEqual(await machineImages.getPublisher(), publisher);
-  assert.equal(requests[0].path, "/v2/accounts/acc%2F1/publisher");
 });
 
 test("a machine image is changed, published and updated through its own paths", async () => {
@@ -95,7 +95,7 @@ test("a machine image is changed, published and updated through its own paths", 
 
 test("the Hub lists machine images and shows one", async () => {
   const listed: HubMachineImage = { id: "hub/1", name: "Data", description: "For data work.", revision: 2, stepCount: 1, fileCount: 0, publishedAt: "2026-11-25T10:00:00.000Z",
-    slug: "data", publisher: { handle: "crafts", name: "The Crafts", since: "2026-01-01T00:00:00.000Z" }, official: false, hasIcon: true, copies: 3, machines: 5 };
+    slug: "data", publisher: { handle: "crafts", name: "The Crafts", since: "2026-01-01T00:00:00.000Z" }, official: false, showcased: true, hasIcon: true, copies: 3, machines: 5 };
   const { client, requests } = recordingClient((path) =>
     path === "/v2/hub/machine-images" ? { machineImages: [listed] } : { ...listed, recipe: [{ run: "apt-get install -y r-base" }], files: [] });
   assert.equal(client.hub, client.hub);
@@ -175,6 +175,7 @@ test("an account's machine image watch re-reads on that account's changes and is
       return { machineImages: saved } as T;
     },
     subscribeEvents: (listener) => { events.add(listener); return () => { events.delete(listener); }; },
+    deleted: () => {},
   });
   const emit = (accountId: string) => { for (const listener of events) listener({ type: "account_changed", accountId, timestamp: Date.now() }); };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10));

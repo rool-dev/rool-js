@@ -18,7 +18,7 @@ async function main(): Promise<void> {
       getTokens: auth.getTokens,
       onAuthInvalidated: auth.logout,
     });
-    const authenticatedAccount = await client.getUser();
+    const authenticatedAccount = await client.user.get();
     console.log(
       `${account.profile}: ${authenticatedAccount.email} (${authenticatedAccount.id})`,
     );

@@ -8,15 +8,15 @@ import type {
   UserAppData,
   UserProfile,
 } from "../../../src/index.js";
-import { createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
+import { createHomeMachine, createTestClient, MachineCleanup, runSmokeTest } from "./harness.js";
 
 const USER_APP_DATA_KEY = "__sdk_event_smoke__";
-const ownerClient = createTestClient("primary");
+const primaryClient = createTestClient("primary");
 const memberClient = createTestClient("member");
-const machineCleanup = new MachineCleanup(ownerClient);
+const machineCleanup = new MachineCleanup(primaryClient);
 let originalUserAppData: UserAppData | null = null;
 let originalProfile: UserProfile | null = null;
-let unsubscribeOwner = () => {};
+let unsubscribePrimary = () => {};
 let unsubscribeMember = () => {};
 
 function eventQueue(
@@ -87,34 +87,32 @@ function assertMachineEvent(
 }
 
 async function main(): Promise<void> {
-  const ownerEvents = eventQueue((listener) =>
-    ownerClient.events.subscribe(listener),
+  const primaryEvents = eventQueue((listener) =>
+    primaryClient.events.subscribe(listener),
   );
-  unsubscribeOwner = ownerEvents.unsubscribe;
+  unsubscribePrimary = primaryEvents.unsubscribe;
 
-  const initial = await ownerEvents.next();
-  assert.equal(initial.type, "session");
-  if (initial.type !== "session") throw new Error("unreachable");
-  assert.equal(initial.session.user.id, (await ownerClient.getUser()).id);
+  const initial = await primaryEvents.next();
+  assert.equal(initial.type, "resync");
 
-  originalUserAppData = await ownerClient.getUserAppData();
-  await ownerClient.setUserAppData(USER_APP_DATA_KEY, Date.now());
-  const appDataEvent = await nextNonAccountEvent(ownerEvents);
+  originalUserAppData = await primaryClient.user.appData.get();
+  await primaryClient.user.appData.set(USER_APP_DATA_KEY, Date.now());
+  const appDataEvent = await nextNonAccountEvent(primaryEvents);
   assert.equal(appDataEvent.type, "user_app_data_changed");
 
-  originalProfile = await ownerClient.getProfile();
-  await ownerClient.replaceProfile({
+  originalProfile = await primaryClient.user.profile.get();
+  await primaryClient.user.profile.replace({
     ...originalProfile,
     name: `SDK event smoke ${Date.now()}`,
   });
-  const profileEvent = await nextNonAccountEvent(ownerEvents);
+  const profileEvent = await nextNonAccountEvent(primaryEvents);
   assert.equal(profileEvent.type, "profile_changed");
 
   const machine = machineCleanup.track(
-    await ownerClient.createMachine({ name: `SDK events ${Date.now()}` }),
+    await createHomeMachine(primaryClient, { name: `SDK events ${Date.now()}` }),
   );
   assertMachineEvent(
-    await nextNonAccountEvent(ownerEvents),
+    await nextNonAccountEvent(primaryEvents),
     "machines_changed",
     machine.id,
   );
@@ -123,19 +121,19 @@ async function main(): Promise<void> {
     memberClient.events.subscribe(listener),
   );
   unsubscribeMember = memberEvents.unsubscribe;
-  assert.equal((await memberEvents.next()).type, "session");
+  assert.equal((await memberEvents.next()).type, "resync");
 
-  const ownerMachine = ownerClient.machine(machine.id);
+  const primaryMachine = primaryClient.machine(machine.id);
   const memberMachine = memberClient.machine(machine.id);
-  const invite = await ownerMachine.invites.create({
+  const invite = await primaryMachine.invites.create({
     role: "editor",
     maxUses: 1,
   });
   const token = new URL(invite.url).pathname.split("/").at(-1);
   assert(token);
-  await memberClient.redeemInvite(token);
+  await memberClient.invites.machine.redeem(token);
 
-  for (const events of [ownerEvents, memberEvents]) {
+  for (const events of [primaryEvents, memberEvents]) {
     const membershipEvents = [
       await nextNonAccountEvent(events),
       await nextNonAccountEvent(events),
@@ -148,54 +146,54 @@ async function main(): Promise<void> {
     assertMachineEvent(membershipEvents[1], "machines_changed", machine.id);
   }
 
-  const member = await memberClient.getUser();
+  const member = await memberClient.user.get();
   await memberMachine.members.remove(member.id);
-  const ownerMembershipEvents = [
-    await nextNonAccountEvent(ownerEvents),
-    await nextNonAccountEvent(ownerEvents),
+  const primaryMembershipEvents = [
+    await nextNonAccountEvent(primaryEvents),
+    await nextNonAccountEvent(primaryEvents),
   ].sort((left, right) => left.type.localeCompare(right.type));
   assertMachineEvent(
-    ownerMembershipEvents[0],
+    primaryMembershipEvents[0],
     "machine_members_changed",
     machine.id,
   );
-  assertMachineEvent(ownerMembershipEvents[1], "machines_changed", machine.id);
+  assertMachineEvent(primaryMembershipEvents[1], "machines_changed", machine.id);
   assertMachineEvent(
     await nextNonAccountEvent(memberEvents),
     "machines_changed",
     machine.id,
   );
 
-  await ownerMachine.delete();
+  await primaryMachine.delete();
   machineCleanup.forget(machine.id);
   assertMachineEvent(
-    await nextNonAccountEvent(ownerEvents),
+    await nextNonAccountEvent(primaryEvents),
     "machines_changed",
     machine.id,
   );
 
-  unsubscribeOwner();
-  unsubscribeOwner = () => {};
+  unsubscribePrimary();
+  unsubscribePrimary = () => {};
   unsubscribeMember();
   unsubscribeMember = () => {};
   console.log("\n✅ SDK account event smoke tests passed.");
 }
 
 async function cleanup(): Promise<void> {
-  unsubscribeOwner();
+  unsubscribePrimary();
   unsubscribeMember();
   await machineCleanup.cleanup();
   if (originalUserAppData) {
     if (Object.hasOwn(originalUserAppData, USER_APP_DATA_KEY)) {
-      await ownerClient.setUserAppData(
+      await primaryClient.user.appData.set(
         USER_APP_DATA_KEY,
         originalUserAppData[USER_APP_DATA_KEY],
       );
     } else {
-      await ownerClient.deleteUserAppData(USER_APP_DATA_KEY);
+      await primaryClient.user.appData.delete(USER_APP_DATA_KEY);
     }
   }
-  if (originalProfile) await ownerClient.replaceProfile(originalProfile);
+  if (originalProfile) await primaryClient.user.profile.replace(originalProfile);
 }
 
 runSmokeTest(main, cleanup);

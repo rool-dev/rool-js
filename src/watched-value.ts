@@ -58,7 +58,7 @@ export class WatchedValue<T> {
     this.error = null;
     this.retryMs = 250;
     this.unsubscribeEvents = this.subscribeEvents((event) => {
-      if (event.type !== "session" && !this.matchesEvent(event)) return;
+      if (event.type !== "resync" && !this.matchesEvent(event)) return;
       if (!this.keepPreviousValue) {
         this.value = this.empty();
         this.loading = true;

@@ -3,7 +3,14 @@ import {
   type MachineSearchOptions,
   type MachineSearchPage,
 } from "./search.js";
-import { createMachineAgents, type MachineAgents } from "./agents.js";
+import {
+  MachineConversations,
+  type ConversationRequestOptions,
+  type MachineAgent,
+} from "./conversations.js";
+
+import { runRoolLlm, VALID_AGENT_NAME } from "./rool-llm.js";
+import { machineStorage } from "./storage.js";
 import type { RoolClientEvent } from "./events.js";
 import { WatchedValue } from "./watched-value.js";
 import {
@@ -19,11 +26,7 @@ import {
   type MachineStructuredRequestOptions,
 } from "./structured.js";
 import type {
-  CreateWebdavCredential,
-  CreatedWebdavCredential,
-  WebdavCredential,
   CreateMachineInvite,
-  CreateMcpConnection,
   CreatedMachineInvite,
   MachineCheckpoint,
   MachineCreation,
@@ -32,6 +35,7 @@ import type {
   MachineInvite,
   MachineMember,
   MachineMemberRoleConfiguration,
+  MachineMcpProvider,
   MachineMeta,
   MachineSettings,
   MachineTheme,
@@ -40,7 +44,6 @@ import type {
   MachineSummary,
   McpAuthorization,
   McpConnection,
-  McpConnectionAuthentication,
   ModelCatalog,
   PendingMachineMember,
 } from "./types.js";
@@ -52,6 +55,7 @@ import {
 
 export interface MachineSettingsApi {
   get(): Promise<MachineSettings>;
+  /** Rename the machine, as an admin of its paying account. */
   replace(settings: MachineSettings): Promise<MachineSettings>;
   /** A JSON object of at most 16 KiB; null returns it to its machine image's, or the app's. */
   setTheme(theme: MachineTheme | null): Promise<MachineTheme | null>;
@@ -115,31 +119,19 @@ export interface MachineCheckpointsApi {
 
 export interface MachineMembersApi {
   list(): Promise<MachineMember[]>;
-  /** Takers of the paying team's open invites that put them here; admins only. */
+  /** Takers of the paying account's open invites that put them here; account admins only. */
   pending(): Promise<PendingMachineMember[]>;
   getRole(userId: string): Promise<MachineMemberRoleConfiguration>;
+  /** Account admins only; can also add a member of the paying account directly. */
   replaceRole(
     userId: string,
     configuration: MachineMemberRoleConfiguration,
   ): Promise<MachineMemberRoleConfiguration>;
+  /** Account admins can remove anyone; any machine member can leave. */
   remove(userId: string): Promise<void>;
 }
 
-export interface MachineWebdavCredentialsView {
-  readonly credentials: readonly WebdavCredential[];
-  readonly loading: boolean;
-  readonly error: unknown;
-}
-
-export type MachineWebdavCredentialsListener = (view: MachineWebdavCredentialsView) => void;
-
-export interface MachineWebdavCredentialsApi {
-  list(): Promise<WebdavCredential[]>;
-  watch(listener: MachineWebdavCredentialsListener): () => void;
-  create(credential: CreateWebdavCredential): Promise<CreatedWebdavCredential>;
-  revoke(credentialId: string): Promise<void>;
-}
-
+/** Machine invitations are managed by admins of the paying account. */
 export interface MachineInvitesApi {
   list(): Promise<MachineInvite[]>;
   create(invite: CreateMachineInvite): Promise<CreatedMachineInvite>;
@@ -147,8 +139,12 @@ export interface MachineInvitesApi {
 }
 
 export interface MachineMcpProvidersApi {
-  /** Starts consent. Connections are created only after authorization completes. */
+  /** Built-in and account-defined MCP providers available to this machine. */
+  list(): Promise<MachineMcpProvider[]>;
+  /** Starts OAuth consent. Connections are created only after authorization completes. */
   startAuthorization(providerId: string): Promise<McpAuthorization>;
+  /** Connects a non-OAuth (none or headers) account provider directly to this machine. */
+  connect(providerId: string): Promise<McpConnection>;
 }
 
 export interface MachineMcpConnectionsView {
@@ -165,12 +161,7 @@ export interface MachineMcpConnectionsApi {
   list(): Promise<McpConnection[]>;
   watch(listener: MachineMcpConnectionsListener): () => void;
   get(connectionId: string): Promise<McpConnection>;
-  create(connection: CreateMcpConnection): Promise<McpConnection>;
   remove(connectionId: string): Promise<void>;
-  replaceAuthentication(
-    connectionId: string,
-    authentication: McpConnectionAuthentication,
-  ): Promise<McpConnection>;
   startAuthorization(connectionId: string): Promise<McpAuthorization>;
   clearAuthorization(connectionId: string): Promise<McpConnection>;
 }
@@ -193,7 +184,7 @@ export interface RoolMachineTransport {
 
 export class RoolMachine {
   readonly files: MachineFiles;
-  readonly agents: MachineAgents;
+  private readonly agentHandles = new Map<string, MachineAgent>();
   readonly metadata: MachineMetadataApi;
   readonly collections: MachineCollectionsApi;
   readonly objects: MachineObjectsApi;
@@ -201,12 +192,12 @@ export class RoolMachine {
   readonly checkpoints: MachineCheckpointsApi;
   readonly members: MachineMembersApi;
   readonly invites: MachineInvitesApi;
-  readonly webdavCredentials: MachineWebdavCredentialsApi;
   readonly mcpProviders: MachineMcpProvidersApi;
   readonly mcpConnections: MachineMcpConnectionsApi;
   readonly machineImage: MachineImageSelectionApi;
 
   private readonly path: string;
+  private readonly disposeFiles: () => void;
 
   constructor(
     readonly id: string,
@@ -215,12 +206,10 @@ export class RoolMachine {
     if (!id) throw new Error("machineId is required");
 
     this.path = `/v2/machines/${encodeURIComponent(id)}`;
-    this.files = createMachineFiles(id, transport.send);
-    this.agents = createMachineAgents(id, this.path, transport);
-    const structured = createMachineStructuredApis(
-      this.files,
-      () => this.files.isWatching,
-    );
+    const files = createMachineFiles(id, transport.send);
+    this.files = files;
+    this.disposeFiles = () => files.dispose();
+    const structured = createMachineStructuredApis(this.files);
     this.metadata = new MachineMetadataClient(this.path, transport);
     this.collections = structured.collections;
     this.objects = structured.objects;
@@ -228,7 +217,6 @@ export class RoolMachine {
     this.checkpoints = new MachineCheckpointsClient(this.path, transport);
     this.members = new MachineMembersClient(this.path, transport);
     this.invites = new MachineInvitesClient(this.path, transport);
-    this.webdavCredentials = new MachineWebdavCredentialsClient(this.id, this.path, transport);
     this.mcpProviders = new MachineMcpProvidersClient(this.path, transport);
     this.machineImage = new MachineImageSelectionClient(this.id, this.path, transport);
     this.mcpConnections = new MachineMcpConnectionsClient(
@@ -238,12 +226,34 @@ export class RoolMachine {
     );
   }
 
+  /** Agents available on this machine. */
+  async listAgents(options: ConversationRequestOptions = {}): Promise<MachineAgent[]> {
+    const agents: unknown = JSON.parse(await runRoolLlm(this.exec.bind(this), ["agents"], options));
+    if (!Array.isArray(agents) || !agents.every(id => typeof id === "string")) {
+      throw new Error("Agent list returned invalid JSON");
+    }
+    return agents.filter(id => VALID_AGENT_NAME.test(id)).map(id => this.agentHandle(id));
+  }
+
+  /** Select an agent by name. Rejects if it is unavailable. */
+  async agent(id: string, options?: ConversationRequestOptions): Promise<MachineAgent> {
+    const agent = (await this.listAgents(options)).find(agent => agent.id === id);
+    if (!agent) throw new Error(`No agent named ${JSON.stringify(id)} on machine ${this.id}`);
+    return agent;
+  }
+
+  private agentHandle(id: string): MachineAgent {
+    let agent = this.agentHandles.get(id);
+    if (!agent) {
+      agent = new MachineConversations(this.id, this.path, id, this.transport, this.exec.bind(this));
+      this.agentHandles.set(id, agent);
+    }
+    return agent;
+  }
+
+  /** Search readable machine content. */
   search(options: MachineSearchOptions): Promise<MachineSearchPage> {
-    return machineSearch(
-      this.transport.requestJson.bind(this.transport),
-      this.path,
-      options,
-    );
+    return machineSearch(this.exec.bind(this), options);
   }
 
   /** The models a prompt here may use; refetch on `providers_changed`. */
@@ -255,9 +265,7 @@ export class RoolMachine {
 
   /** Disk usage against the plan, split by what uses it. A first call on a large machine can take a while. */
   getStorage(options: { signal?: AbortSignal } = {}): Promise<MachineStorage> {
-    return this.transport.requestJson(`${this.path}/storage`, {
-      signal: options.signal,
-    });
+    return machineStorage(this.exec.bind(this), options);
   }
 
   /** CPU and memory as the machine sees them. Reading never starts a stopped machine. */
@@ -274,7 +282,7 @@ export class RoolMachine {
     await this.transport.request(`${this.path}/stop`, { method: "POST" });
   }
 
-  /** Run a command as the authenticated member (owner/admin) and collect its output as text. */
+  /** Run a command as the authenticated editor and collect its output as text. */
   async exec(options: MachineExecOptions): Promise<MachineExecResult> {
     const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
     const output = { stdout: "", stderr: "" };
@@ -315,17 +323,18 @@ export class RoolMachine {
     return this.transport.requestJson(this.path);
   }
 
+  /** Delete the machine, as an admin of its paying account. */
   async delete(): Promise<void> {
     await this.transport.request(this.path, { method: "DELETE" });
-    this.files.unwatch();
+    this.disposeFiles();
     this.transport.deleted();
   }
 
-  duplicate(settings: MachineCreation): Promise<MachineSummary> {
+  duplicate({ name, accountId, type }: MachineCreation): Promise<MachineSummary> {
     return this.transport.requestJson(`${this.path}/duplicate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
+      body: JSON.stringify({ name, accountId, type }),
     });
   }
 
@@ -354,12 +363,15 @@ export class RoolMachine {
     });
   }
 
-  setHostname(hostname: string): Promise<MachineSummary> {
-    return this.transport.requestJson(`${this.path}/hostname`, {
+  /** Account admins only. Returns no summary when the caller is not a machine member. */
+  async setHostname(hostname: string): Promise<MachineSummary | void> {
+    const response = await this.transport.request(`${this.path}/hostname`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ hostname }),
     });
+    if (response.status === 204) return;
+    return response.json();
   }
 
   fetchUrl(url: string, init: MachineFetchInit = {}): Promise<Response> {
@@ -547,9 +559,23 @@ class MachineMcpProvidersClient implements MachineMcpProvidersApi {
     private readonly transport: RoolMachineTransport,
   ) {}
 
+  async list(): Promise<MachineMcpProvider[]> {
+    const { providers } = await this.transport.requestJson<{ providers: MachineMcpProvider[] }>(
+      `${this.machinePath}/mcp-providers`,
+    );
+    return providers;
+  }
+
   startAuthorization(providerId: string): Promise<McpAuthorization> {
     return this.transport.requestJson(
       `${this.machinePath}/mcp-providers/${encodeURIComponent(providerId)}/authorization`,
+      { method: "POST" },
+    );
+  }
+
+  connect(providerId: string): Promise<McpConnection> {
+    return this.transport.requestJson(
+      `${this.machinePath}/mcp-providers/${encodeURIComponent(providerId)}/connect`,
       { method: "POST" },
     );
   }
@@ -585,32 +611,10 @@ class MachineMcpConnectionsClient implements MachineMcpConnectionsApi {
     return this.transport.requestJson(this.connectionPath(connectionId));
   }
 
-  create(connection: CreateMcpConnection): Promise<McpConnection> {
-    return this.transport.requestJson(this.path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(connection),
-    });
-  }
-
   async remove(connectionId: string): Promise<void> {
     await this.transport.request(this.connectionPath(connectionId), {
       method: "DELETE",
     });
-  }
-
-  replaceAuthentication(
-    connectionId: string,
-    authentication: McpConnectionAuthentication,
-  ): Promise<McpConnection> {
-    return this.transport.requestJson(
-      `${this.connectionPath(connectionId)}/authentication`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(authentication),
-      },
-    );
   }
 
   startAuthorization(connectionId: string): Promise<McpAuthorization> {
@@ -636,60 +640,6 @@ class MachineMcpConnectionsClient implements MachineMcpConnectionsApi {
 
   private connectionPath(connectionId: string): string {
     return `${this.path}/${encodeURIComponent(connectionId)}`;
-  }
-}
-
-class MachineWebdavCredentialsClient implements MachineWebdavCredentialsApi {
-  private readonly watched: WatchedValue<WebdavCredential[]>;
-
-  constructor(
-    machineId: string,
-    private readonly machinePath: string,
-    private readonly transport: RoolMachineTransport,
-  ) {
-    this.watched = new WatchedValue(
-      (signal) => this.load(signal),
-      (listener) => transport.subscribeEvents(listener),
-      (event) => (event.type === "webdav_credentials_changed" || event.type === "machine_members_changed" || event.type === "machines_changed") && event.machineId === machineId,
-      () => [],
-    );
-  }
-
-  list(): Promise<WebdavCredential[]> {
-    return this.load();
-  }
-
-  watch(listener: MachineWebdavCredentialsListener): () => void {
-    return this.watched.watch(({ value, loading, error }) => listener({ credentials: [...value], loading, error }));
-  }
-
-  private async load(signal?: AbortSignal): Promise<WebdavCredential[]> {
-    const { credentials } = await this.transport.requestJson<{ credentials: WebdavCredential[] }>(
-      `${this.machinePath}/webdav-credentials`, { signal },
-    );
-    return credentials;
-  }
-
-  async create(credential: CreateWebdavCredential): Promise<CreatedWebdavCredential> {
-    const generation = this.watched.generation;
-    const created = await this.transport.requestJson<CreatedWebdavCredential>(`${this.machinePath}/webdav-credentials`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(credential),
-    });
-    // The caller alone receives the secret, never the watch cache or listeners.
-    const { password, ...metadata } = created;
-    this.watched.update(generation, (items) => [metadata, ...items.filter((item) => item.id !== metadata.id)]);
-    return created;
-  }
-
-  async revoke(credentialId: string): Promise<void> {
-    const generation = this.watched.generation;
-    await this.transport.request(
-      `${this.machinePath}/webdav-credentials/${encodeURIComponent(credentialId)}`,
-      { method: "DELETE" },
-    );
-    this.watched.update(generation, (items) => items.filter((item) => item.id !== credentialId));
   }
 }
 
