@@ -12,6 +12,10 @@ export type MachineAssistantFinish =
   | "safety"
   | "error"
   | "credits"
+  | "disk"
+  | "steps"
+  | "budget"
+  | "balance"
   | "cancelled";
 export type MachineConversationTurnRole =
   "system" | "user" | "tool" | "assistant";

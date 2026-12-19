@@ -38,6 +38,8 @@ await chat.follow({
 
 A `completed` event with `finish: "credits"` means the run stopped because the account ran out of credits or the user reached a [spending limit](/accounts-and-permissions/#balances-and-spending).
 
+A run can also pause before the agent is done. The closing turn then says why in plain words, and `finish` names the reason: `"steps"` after 500 steps, `"budget"` when the prompt reached its credit limit, `"balance"` when credits are running low, and `"disk"` when the machine is almost out of disk space. Send a new prompt to continue.
+
 If there's no active run, `follow()` returns `false`. You can always read saved turns with `chat.listTurns()`. Use `chat.cancel()` to ask the agent to stop. For a [chat UI](/live-updates/#conversations), use `chat.watch()` to combine history and live output.
 
 ## Pick up a conversation
