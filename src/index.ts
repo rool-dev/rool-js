@@ -1,7 +1,6 @@
 export { RoolClient, roolSdkVersion } from "./client.js";
 export type { RoolAcl, RoolAclApi, RoolAclView } from "./acl.js";
-export { EmailChangeError, RoolAuthUnavailableError } from "./auth-base.js";
-export type { EmailChangeErrorCode } from "./auth-base.js";
+export { RoolAuthUnavailableError } from "./auth-base.js";
 export type {
   ApiTokensView,
   ApiTokensListener,

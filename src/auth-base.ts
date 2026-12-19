@@ -16,29 +16,6 @@ export interface AuthTokenResponse {
   expires_in?: unknown;
 }
 
-export type EmailChangeErrorCode =
-  | "missing_token"
-  | "invalid_token"
-  | "second_factor_required"
-  | "missing_email"
-  | "invalid_email"
-  | "account_not_found"
-  | "account_suspended"
-  | "same_email"
-  | "email_in_use"
-  | "send_failed"
-  | "internal_error";
-
-export class EmailChangeError extends Error {
-  constructor(
-    readonly code: EmailChangeErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = "EmailChangeError";
-  }
-}
-
 /**
  * The stored credentials could not be refreshed for outage-shaped reasons
  * (network failure, auth server 5xx). The session is still intact — requests
@@ -122,54 +99,6 @@ export abstract class TokenAuth implements RoolAuth {
   onAuthStateChanged(listener: (authenticated: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
-
-  async setPassword(password: string): Promise<void> {
-    const tokens = await this.getTokens();
-    if (!tokens) throw new Error("Not authenticated");
-
-    const response = await this.fetchAuth("/set-password", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tokens.accessToken}`,
-        "X-Rool-Token": tokens.roolToken || "",
-      },
-      body: JSON.stringify({ password }),
-    });
-    const data = (await response.json()) as { error?: string; message?: string };
-    if (!response.ok) throw new Error(data.message ?? data.error ?? `set-password failed: ${response.status}`);
-    // Password changes invalidate the Firebase session. Re-enter hosted login,
-    // including 2FA, rather than attaching old proof to replacement credentials.
-    await this.logout();
-  }
-
-  async requestEmailChange(newEmail: string): Promise<void> {
-    const tokens = await this.getTokens();
-    if (!tokens) throw new Error("Not authenticated");
-
-    const response = await this.fetchAuth("/email-change", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tokens.accessToken}`,
-        "X-Rool-Token": tokens.roolToken || "",
-      },
-      body: JSON.stringify({ new_email: newEmail }),
-    });
-    if (response.ok) return;
-
-    const data = (await response.json().catch(() => null)) as {
-      error?: string;
-      message?: string;
-    } | null;
-    if (data?.error) {
-      throw new EmailChangeError(
-        data.error as EmailChangeErrorCode,
-        data.message ?? data.error,
-      );
-    }
-    throw new Error(`email-change failed: ${response.status}`);
   }
 
   protected get authBaseUrl(): string {
