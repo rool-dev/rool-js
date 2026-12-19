@@ -8,7 +8,7 @@ import { DeviceLoginError, NodeAuth } from "../src/auth-node.js";
 
 const start = {
   device_code: "private", user_code: "001-002-003", expires_in: 1800, interval: 5,
-  verification_uri: "https://example.com/device", verification_uri_complete: "https://example.com/device#001-002-003",
+  verification_uri: "https://example.com/device",
 };
 
 test("device login waits, backs off, collects once and refreshes stored credentials", async t => {
@@ -41,7 +41,8 @@ test("device login waits, backs off, collects once and refreshes stored credenti
   const login = await auth.startDeviceLogin({ clientLabel: "Example" });
   assert.equal(login.expiresAt, 1801000);
   assert.equal(login.userCode, start.user_code);
-  assert.equal(login.verificationUriComplete, start.verification_uri_complete);
+  assert.equal(login.verificationUri, start.verification_uri);
+  assert(!('verificationUriComplete' in login));
   assert(!JSON.stringify(login).includes(start.device_code));
   const result = login.waitForAuthorization();
   assert.equal(login.waitForAuthorization(), result);

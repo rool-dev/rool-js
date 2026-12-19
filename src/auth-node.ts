@@ -55,7 +55,6 @@ export class NodeAuthLoginRequiredError extends Error {
 export interface DeviceLogin {
   userCode: string;
   verificationUri: string;
-  verificationUriComplete: string;
   /** Expiration time in milliseconds since the Unix epoch. */
   expiresAt: number;
   waitForAuthorization(options?: { signal?: AbortSignal }): Promise<void>;
@@ -120,7 +119,7 @@ export class NodeAuth implements RoolAuth {
     if (!response.ok) throw new Error(`Could not start device login: HTTP ${response.status}`);
     const start = await response.json();
     if (!start || typeof start.device_code !== "string" || !start.device_code || typeof start.user_code !== "string"
-      || typeof start.verification_uri !== "string" || typeof start.verification_uri_complete !== "string"
+      || typeof start.verification_uri !== "string"
       || !Number.isSafeInteger(start.expires_in) || start.expires_in <= 0 || !Number.isSafeInteger(start.interval) || start.interval <= 0) {
       throw new Error("Invalid device login response");
     }
@@ -157,7 +156,7 @@ export class NodeAuth implements RoolAuth {
     let waiting: Promise<void> | undefined;
     return {
       userCode: start.user_code, verificationUri: start.verification_uri,
-      verificationUriComplete: start.verification_uri_complete, expiresAt,
+      expiresAt,
       waitForAuthorization: ({ signal } = {}) => waiting ??= poll(signal),
     };
   }

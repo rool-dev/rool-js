@@ -42,7 +42,7 @@ if (!(await auth.initialize())) {
 
 Approval gives the app **full account access**. Ask the user to check that the codes match before approving. The optional `clientLabel` is unverified display text, not proof of who is asking. The SDK never sends your hostname automatically.
 
-For a clickable link or QR code, use `login.verificationUriComplete`. It prefills the code but still requires confirmation. Display `login.userCode` alongside it so the user can compare the codes.
+For a clickable link or QR code, use `login.verificationUri` and display `login.userCode` separately. The user must enter the code on the website. If they finish signing in from another browser, they’ll need to enter it there too.
 
 Once approved, `NodeAuth` saves credentials on the device running your app. Create `RoolClient` as shown above. For unattended jobs, use a scoped [API token](#api-tokens) instead.
 
