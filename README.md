@@ -16,7 +16,7 @@ npm install @rool-dev/sdk
 
 ## Connect from Node.js
 
-`RoolClient` is the entry point to the SDK. For interactive scripts, `NodeAuth` opens a browser for sign-in, stores credentials locally and refreshes them as needed.
+`RoolClient` is the entry point to the SDK. For interactive scripts, `NodeAuth` opens a browser for sign-in, stores credentials locally and refreshes them as needed. If your app can't open a browser, use [device login](https://docs.rool.dev/authentication/#sign-in-with-a-device-code) to let the user sign in from another device.
 
 ```ts
 import { RoolClient } from "@rool-dev/sdk";

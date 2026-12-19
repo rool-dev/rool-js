@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import timers from "node:timers/promises";
 import open from "open";
 import { resolveAuthUrl } from "./auth-url.js";
 import { throwIfRefreshSuspended } from "./problem.js";
@@ -38,16 +39,32 @@ export interface NodeAuthConfig {
   credentialsPath?: string;
   /** Browser login timeout in milliseconds. */
   loginTimeoutMs?: number;
-  /** Custom transport for token refresh. */
+  /** Custom transport for device login and token refresh. */
   fetch?: typeof globalThis.fetch;
   /** Custom browser launcher. */
   openUrl?: (url: string) => void | Promise<void>;
 }
 
 export class NodeAuthLoginRequiredError extends Error {
-  constructor(message = "Node authentication is required; call login()") {
+  constructor(message = "Node authentication is required; call login() or startDeviceLogin()") {
     super(message);
     this.name = "NodeAuthLoginRequiredError";
+  }
+}
+
+export interface DeviceLogin {
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  /** Expiration time in milliseconds since the Unix epoch. */
+  expiresAt: number;
+  waitForAuthorization(options?: { signal?: AbortSignal }): Promise<void>;
+}
+
+export class DeviceLoginError extends Error {
+  constructor(readonly code: "access_denied" | "expired_token") {
+    super(code === "access_denied" ? "Device login denied" : "Device login expired");
+    this.name = "DeviceLoginError";
   }
 }
 
@@ -91,6 +108,58 @@ export class NodeAuth implements RoolAuth {
 
   login(appName: string, params: Record<string, string> = {}): Promise<void> {
     return this.authFlow("login", appName, params);
+  }
+
+  /** Sign in from another browser without opening a loopback listener. */
+  async startDeviceLogin({ clientLabel }: { clientLabel?: string } = {}): Promise<DeviceLogin> {
+    const post = (path: string, body: object, signal?: AbortSignal) => this.fetchRequest(`${this.authUrl}/device/${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
+      body: JSON.stringify(body), signal,
+    });
+    const response = await post("start", { client_label: clientLabel });
+    if (!response.ok) throw new Error(`Could not start device login: HTTP ${response.status}`);
+    const start = await response.json();
+    if (!start || typeof start.device_code !== "string" || !start.device_code || typeof start.user_code !== "string"
+      || typeof start.verification_uri !== "string" || typeof start.verification_uri_complete !== "string"
+      || !Number.isSafeInteger(start.expires_in) || start.expires_in <= 0 || !Number.isSafeInteger(start.interval) || start.interval <= 0) {
+      throw new Error("Invalid device login response");
+    }
+    const expiresAt = Date.now() + start.expires_in * 1000;
+    const poll = async (signal?: AbortSignal) => {
+      let delay = start.interval * 1000;
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 0) throw new DeviceLoginError("expired_token");
+      const timeout = AbortSignal.timeout(remaining);
+      const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      try {
+        for (;;) {
+          await timers.setTimeout(delay, undefined, { signal: stop });
+          if (Date.now() >= expiresAt) throw new DeviceLoginError("expired_token");
+          const response = await post("poll", { device_code: start.device_code }, stop);
+          const data = await response.json();
+          stop.throwIfAborted();
+          if (response.ok) {
+            if (typeof data.id_token !== "string" || !data.id_token || typeof data.refresh_token !== "string" || !data.refresh_token
+              || typeof data.rool_token !== "string" || !data.rool_token || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
+              throw new Error("Invalid device session");
+            }
+            return this.saveLogin({ accessToken: data.id_token, refreshToken: data.refresh_token, roolToken: data.rool_token, expiresAt: Date.now() + data.expires_in * 1000 });
+          }
+          if (data.error === "access_denied" || data.error === "expired_token") throw new DeviceLoginError(data.error);
+          if (data.error === "slow_down") delay += 5000;
+          else if (data.error !== "authorization_pending") throw new Error(`Device login failed: HTTP ${response.status}`);
+        }
+      } catch (error) {
+        if (timeout.aborted) throw new DeviceLoginError("expired_token");
+        throw error;
+      }
+    };
+    let waiting: Promise<void> | undefined;
+    return {
+      userCode: start.user_code, verificationUri: start.verification_uri,
+      verificationUriComplete: start.verification_uri_complete, expiresAt,
+      waitForAuthorization: ({ signal } = {}) => waiting ??= poll(signal),
+    };
   }
 
   signup(appName: string, params: Record<string, string> = {}): Promise<void> {
@@ -138,19 +207,22 @@ export class NodeAuth implements RoolAuth {
     const callback = receiveLogin(server, state, this.loginTimeoutMs);
     try {
       await this.openUrl(loginUrl.toString());
-      const credentials = await callback.result;
-      await this.writeCredentials({
-        access_token: credentials.accessToken,
-        refresh_token: credentials.refreshToken,
-        rool_token: credentials.roolToken,
-        expires_at: credentials.expiresAt,
-        auth_url: this.authUrl,
-      });
-      this.emitAuthState(true);
+      await this.saveLogin(await callback.result);
     } finally {
       callback.cancel();
       await close(server);
     }
+  }
+
+  private async saveLogin(credentials: LoginCredentials): Promise<void> {
+    await this.writeCredentials({
+      access_token: credentials.accessToken,
+      refresh_token: credentials.refreshToken,
+      rool_token: credentials.roolToken,
+      expires_at: credentials.expiresAt,
+      auth_url: this.authUrl,
+    });
+    this.emitAuthState(true);
   }
 
   private emitAuthState(authenticated: boolean): void {
@@ -191,7 +263,7 @@ export class NodeAuth implements RoolAuth {
     if (response.status === 400 || response.status === 401) {
       await this.logout();
       throw new NodeAuthLoginRequiredError(
-        "Node authentication expired; call login() again",
+        "Node authentication expired; sign in again with login() or startDeviceLogin()",
       );
     }
     if (!response.ok) {
