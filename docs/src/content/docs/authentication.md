@@ -2,7 +2,7 @@
 title: Authentication
 ---
 
-For an interactive app, sign in the person using it. For a service or scheduled job, give it an [API token](#api-tokens) scoped to the work it does.
+For interactive tools, sign in with a local browser or a [device code](#sign-in-with-a-device-code). For a service or scheduled job, give it an [API token](#api-tokens) scoped to the work it does.
 
 ## Node.js
 
@@ -21,7 +21,7 @@ const client = new RoolClient({
 });
 ```
 
-Pass the same two callbacks to `RoolClient` with the browser and native helpers below. The client asks for credentials before each request. Call `auth.logout()` to sign out locally.
+The client asks for credentials before each request. Call `auth.logout()` to sign out locally.
 
 ### Sign in with a device code
 
@@ -54,6 +54,8 @@ Aborting the signal stops local polling only. After cancellation or a lost respo
 
 ## Browser
 
+Use `BrowserAuth` for local web apps served from `localhost` or `127.0.0.1`. If you deploy your app to your own domain, use a scoped [API token](#api-tokens) on your server instead. Never put it in browser code.
+
 Run this on page load. By default, sign-in brings the user back to the same page, where `initialize()` picks up the result.
 
 ```ts
@@ -72,28 +74,6 @@ if (await auth.initialize()) {
 ```
 
 `login()` starts the redirect. Wait for the return before making authenticated requests.
-
-## Native apps
-
-Give `NativeAuth` your app's callback URL and a function that opens the system browser. Register your deep link handler before starting sign-in.
-
-```ts
-import { NativeAuth } from "@rool-dev/sdk";
-
-const auth = new NativeAuth({
-  redirectUri: "myapp://auth/callback",
-  openExternal: openSystemBrowser,
-});
-
-onDeepLink(async (url) => {
-  if (await auth.handleRedirect(url)) showWorkspace();
-});
-
-if (await auth.initialize()) showWorkspace();
-else await auth.login("Meeting notes");
-```
-
-Here `openSystemBrowser`, `onDeepLink` and `showWorkspace` come from your app. Call `auth.cancelLogin()` if the user abandons sign-in.
 
 ## API tokens
 

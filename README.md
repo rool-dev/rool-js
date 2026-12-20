@@ -31,7 +31,7 @@ const client = new RoolClient({
 });
 ```
 
-For web and mobile apps, use [`BrowserAuth` or `NativeAuth`](https://docs.rool.dev/authentication/). For unattended jobs, use `new RoolClient({ apiToken })` with an [API token](https://docs.rool.dev/authentication/#api-tokens) scoped to the job.
+For web apps running on localhost, use [`BrowserAuth`](https://docs.rool.dev/authentication/#browser). For backend services and unattended jobs, use `new RoolClient({ apiToken })` with an [API token](https://docs.rool.dev/authentication/#api-tokens) scoped to the job.
 
 ## Create a machine
 
