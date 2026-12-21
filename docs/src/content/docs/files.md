@@ -83,7 +83,7 @@ await machine.objects.create(task, { title: "Send proofs", done: false });
 await machine.objects.patch(task, { done: true });
 ```
 
-The schema lives in `/space/tasks/.schema.json`. It applies to writes from the app and from inside the machine. An agent can update the same records with file tools.
+The schema lives in `/space/tasks/.schema.json`. It describes the records for the app and for the agent, which can update the same records with file tools. Writes that break the schema are not refused, so a record can be missing a field or hold a value of another type. Check a record's fields before using them.
 
 ```ts
 const paths = await machine.objects.list({ collection: "tasks" });
@@ -92,3 +92,9 @@ for (const item of tasks) {
   if (item?.body.done === false) console.log(item.body.title);
 }
 ```
+
+A file can also be broken: cut off, or holding something other than a JSON object. `getMultiple` returns `undefined` in its place, as for a record that is gone, so one broken file does not fail the read. `get` does the same, and `collections.list` leaves out a collection whose schema file is not a collection definition.
+
+A broken file is still there. `objects.list` returns its path, and `create` on that path fails with status `412`. `replace` overwrites it with a good record, and `remove` deletes it. `patch` and `move` need the record and fail with an error that names the file. `machine.files.read` returns whatever the file holds.
+
+A schema file is a collection definition when it is a JSON object with a `fields` list in which each field has a name and a type. For one that is not, `collections.create` fails with status `412` and `collections.replace` writes a good definition in its place. `collections.remove` is not a repair: it deletes the collection's folder with every record in it.

@@ -174,8 +174,8 @@ class StructuredMachineState implements MachineStructuredApis {
     const filesByPath = await this.readFiles(schemaPaths, options.signal);
 
     return schemaPaths.flatMap((path) => {
-      const file = filesByPath.get(path);
-      return file ? [collectionFromFile(file)] : [];
+      const collection = collectionFromFile(filesByPath.get(path));
+      return collection ? [collection] : [];
     });
   }
 
@@ -184,8 +184,7 @@ class StructuredMachineState implements MachineStructuredApis {
     options: MachineStructuredRequestOptions = {},
   ): Promise<MachineCollection | undefined> {
     const path = schemaPath(name);
-    const file = await this.readOptionalFile(path, options.signal);
-    return file ? collectionFromFile(file) : undefined;
+    return collectionFromFile(await this.readOptionalFile(path, options.signal));
   }
 
   private async createCollection(
@@ -194,6 +193,7 @@ class StructuredMachineState implements MachineStructuredApis {
     options: MachineStructuredRequestOptions = {},
   ): Promise<MachineCollection> {
     const path = schemaPath(name);
+    requireDefinition(definition, name);
     await this.files.write(
       path,
       serializeJsonObject(definition, `Collection ${name}`),
@@ -204,7 +204,7 @@ class StructuredMachineState implements MachineStructuredApis {
         signal: options.signal,
       },
     );
-    return collectionFromFile(await this.readFile(path, options.signal));
+    return requireCollection(await this.readFile(path, options.signal));
   }
 
   private async replaceCollection(
@@ -213,6 +213,7 @@ class StructuredMachineState implements MachineStructuredApis {
     options: MachineStructuredRequestOptions = {},
   ): Promise<MachineCollection> {
     const path = schemaPath(name);
+    requireDefinition(definition, name);
     const etag = await this.etag(path, options.signal);
     await this.files.write(
       path,
@@ -223,7 +224,7 @@ class StructuredMachineState implements MachineStructuredApis {
         signal: options.signal,
       },
     );
-    return collectionFromFile(await this.readFile(path, options.signal));
+    return requireCollection(await this.readFile(path, options.signal));
   }
 
   private async removeCollection(
@@ -258,8 +259,7 @@ class StructuredMachineState implements MachineStructuredApis {
     options: MachineStructuredRequestOptions = {},
   ): Promise<RoolObject | undefined> {
     requireObjectPath(path);
-    const file = await this.readOptionalFile(path, options.signal);
-    return file ? objectFromFile(file) : undefined;
+    return objectFromFile(await this.readOptionalFile(path, options.signal));
   }
 
   private async getMultipleObjects(
@@ -276,10 +276,7 @@ class StructuredMachineState implements MachineStructuredApis {
     }
 
     const filesByPath = await this.readFiles(uniquePaths, options.signal);
-    return paths.map((path) => {
-      const file = filesByPath.get(path);
-      return file ? objectFromFile(file) : undefined;
-    });
+    return paths.map((path) => objectFromFile(filesByPath.get(path)));
   }
 
   private async createObject(
@@ -297,7 +294,7 @@ class StructuredMachineState implements MachineStructuredApis {
         signal: options.signal,
       },
     );
-    return objectFromFile(await this.readFile(path, options.signal));
+    return requireObject(await this.readFile(path, options.signal));
   }
 
   private async replaceObject(
@@ -316,7 +313,7 @@ class StructuredMachineState implements MachineStructuredApis {
         signal: options.signal,
       },
     );
-    return objectFromFile(await this.readFile(path, options.signal));
+    return requireObject(await this.readFile(path, options.signal));
   }
 
   private async patchObject(
@@ -326,7 +323,7 @@ class StructuredMachineState implements MachineStructuredApis {
   ): Promise<RoolObject> {
     requireObjectPath(path);
     const current = await this.readFile(path, options.signal);
-    const body = parseJsonObject(current, `Object ${path}`);
+    const { body } = requireObject(current);
     for (const [key, value] of Object.entries(patch)) {
       if (value === null || value === undefined) delete body[key];
       else body[key] = value;
@@ -337,7 +334,7 @@ class StructuredMachineState implements MachineStructuredApis {
       ifMatch: current.etag,
       signal: options.signal,
     });
-    return objectFromFile(await this.readFile(path, options.signal));
+    return requireObject(await this.readFile(path, options.signal));
   }
 
   private async moveObject(
@@ -347,13 +344,14 @@ class StructuredMachineState implements MachineStructuredApis {
   ): Promise<RoolObject> {
     requireObjectPath(source);
     requireObjectPath(destination);
-    const sourceEtag = await this.etag(source, options.signal);
+    const current = await this.readFile(source, options.signal);
+    requireObject(current);
     await this.files.move(source, destination, {
-      ifMatch: sourceEtag,
+      ifMatch: current.etag,
       overwrite: options.overwrite ?? false,
       signal: options.signal,
     });
-    return objectFromFile(await this.readFile(destination, options.signal));
+    return requireObject(await this.readFile(destination, options.signal));
   }
 
   private async removeObject(
@@ -557,27 +555,58 @@ function requireObjectPath(path: RoolObjectPath): void {
   );
 }
 
-function collectionFromFile(file: ReadFile): MachineCollection {
+// A file whose content is not what it should be reads as missing: an object file
+// that is not a JSON object, a schema file that is not a definition.
+function collectionFromFile(file: ReadFile | undefined): MachineCollection | undefined {
+  if (!file) return undefined;
   const name = collectionNameFromSchemaPath(file.path);
   if (!name) {
     throw new Error(`Invalid collection schema path: ${file.path}`);
   }
+  const definition = jsonObject(file);
+  if (!definition || !isDefinition(definition)) return undefined;
   return {
     name,
     path: collectionPath(name),
-    definition: parseJsonObject(
-      file,
-      `Collection ${name}`,
-    ) as unknown as CollectionDef,
+    definition: definition as unknown as CollectionDef,
     etag: file.etag,
   };
 }
 
-function objectFromFile(file: ReadFile): RoolObject {
-  return {
-    path: file.path as RoolObjectPath,
-    body: parseJsonObject(file, `Object ${file.path}`),
-  };
+// A JSON object whose fields are a list, each with a name and a type that has a
+// kind. What a type holds beyond its kind is not checked.
+function isDefinition(value: unknown): boolean {
+  const fields = (value as { fields?: unknown } | null)?.fields;
+  return (
+    Array.isArray(fields) &&
+    fields.every(
+      (field) => typeof field?.name === "string" && typeof field.type?.kind === "string",
+    )
+  );
+}
+
+function requireDefinition(definition: unknown, name: string): void {
+  if (isDefinition(definition)) return;
+  throw new Error(
+    `Collection ${name} needs a fields list in which each field has a name and a type`,
+  );
+}
+
+function objectFromFile(file: ReadFile | undefined): RoolObject | undefined {
+  const body = file && jsonObject(file);
+  return body && { path: file.path as RoolObjectPath, body };
+}
+
+function requireCollection(file: ReadFile): MachineCollection {
+  const collection = collectionFromFile(file);
+  if (!collection) throw new Error(`${file.path} does not hold a collection definition`);
+  return collection;
+}
+
+function requireObject(file: ReadFile): RoolObject {
+  const object = objectFromFile(file);
+  if (!object) throw new Error(`${file.path} does not hold a JSON object`);
+  return object;
 }
 
 function serializeJsonObject(value: unknown, label: string): string {
@@ -587,15 +616,16 @@ function serializeJsonObject(value: unknown, label: string): string {
   return JSON.stringify(value);
 }
 
-function parseJsonObject(
-  file: ReadFile,
-  label: string,
-): Record<string, unknown> {
-  const value: unknown = JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(file.body),
-  );
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${label} must be a JSON object`);
+function jsonObject(file: ReadFile): Record<string, unknown> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(file.body),
+    );
+  } catch {
+    return undefined;
   }
-  return value as Record<string, unknown>;
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 }

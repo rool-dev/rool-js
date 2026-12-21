@@ -119,7 +119,7 @@ await machine.objects.create("/space/meetings/print.json", {
 });
 ```
 
-The record is a JSON file at `/space/meetings/print.json`. The app can read it through `machine.objects`, and the agent can edit it with file tools. The machine enforces the schema for both.
+The record is a JSON file at `/space/meetings/print.json`. The app can read it through `machine.objects`, and the agent can edit it with file tools. The schema describes the record for both. Writes that break the schema are not refused, so check a record's fields before using them.
 
 ## Watch for changes
 
