@@ -39,7 +39,7 @@ export class AccountMcpProvidersClient implements AccountMcpProvidersApi {
     private readonly transport: RoolWatchingTransport,
   ) {
     this.path = `${accountPath}/mcp-providers`;
-    this.watched = new WatchedValue(
+    this.watched = new WatchedValue<AccountMcpProviderList>(
       (signal) => this.load(signal),
       (listener) => transport.subscribeEvents(listener),
       (event) =>
