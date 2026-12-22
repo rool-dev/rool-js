@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RoolClient, type MachineRunEvent, type RoolClientEvent } from "../src/index.js";
 
-import { execBody, execReply } from "./helpers/exec.js";
+import { discoverAgents, execBody, execReply } from "./helpers/exec.js";
 
 const chatPath = "/v2/machines/machine/agents/rool/conversations/chat";
 
@@ -11,12 +11,11 @@ test("prompt starts a detached run and follow reads its current stream", async (
   let currentRun = true;
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input, init) => {
+    fetch: discoverAgents(["rool"], async (input, init) => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
       const method = init?.method ?? "GET";
-      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       requests.push({ method, path: url.pathname });
 
       if (url.pathname !== `${chatPath}/run`) {
@@ -54,7 +53,7 @@ test("prompt starts a detached run and follow reads its current stream", async (
         ].join("\n"),
         { headers: { "Content-Type": "application/x-ndjson" } },
       );
-    },
+    }),
   });
 
   const agent = await client.machine("machine").agent("rool");
@@ -106,8 +105,7 @@ test("prompt starts a detached run and follow reads its current stream", async (
 
 test("follow skips unknown events, including the final unterminated line", async () => {
   const client = new RoolClient({
-    fetch: async (input) => {
-      if (String(input).endsWith("/exec")) return execReply('["rool"]');
+    fetch: discoverAgents(["rool"], async () => {
       return new Response([
         { type: "future_event", content: null },
         { type: "keepalive" },
@@ -116,7 +114,7 @@ test("follow skips unknown events, including the final unterminated line", async
         { type: "completed", finish: "stop" },
         { type: "future_event" },
       ].map((event) => JSON.stringify(event)).join("\n"));
-    },
+    }),
   });
   const agent = await client.machine("machine").agent("rool");
   const events: MachineRunEvent[] = [];
@@ -147,11 +145,10 @@ test("watch catches up, follows the current run, and settles saved turns", async
 
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input, init) => {
+    fetch: discoverAgents(["rool"], async (input, init) => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       if (url.pathname === "/v2/events") {
         if (!url.searchParams.has("syncToken")) {
           return Response.json({ syncToken: "token", events: [] });
@@ -209,7 +206,7 @@ test("watch catches up, follows the current run, and settles saved turns", async
       throw new Error(
         `Unexpected request: ${init?.method ?? "GET"} ${url.pathname}`,
       );
-    },
+    }),
   });
 
   const agent = await client.machine("machine").agent("rool");
@@ -259,12 +256,11 @@ test("a change wakes only the watched agent with that conversation ID", async (t
   const requests: string[] = [];
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async input => {
+    fetch: discoverAgents(["rool", "base"], async input => {
       const path = new URL(String(input)).pathname;
-      if (path === "/v2/machines/machine/exec") return execReply('["rool", "base"]');
       requests.push(path);
       return Response.json({ turns: [], reset: true, isRunning: false });
-    },
+    }),
   });
   const listeners = new Set<(event: RoolClientEvent) => void>();
   t.mock.method(client.events, "subscribe", (listener: (event: RoolClientEvent) => void) => {
@@ -289,22 +285,20 @@ test("a change wakes only the watched agent with that conversation ID", async (t
   }
 });
 
-test("conversation instructions round-trip through exec stdin", async () => {
+test("conversation instructions round-trip through execv stdin", async () => {
   let savedInstructions = "";
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input, init) => {
-      assert.equal(new URL(String(input)).pathname, "/v2/machines/machine/exec");
+    fetch: discoverAgents(["rool"], async (_input, init) => {
       const body = execBody(init);
-      if (body.command.endsWith("'agents'")) return execReply('["rool"]');
-      if (body.command.includes("'set'")) {
-        assert.equal(body.command, "'/usr/lib/rool/runners/rool-llm' 'set' 'chat' '-agent' 'rool' 'instructions' '-'");
+      if (body.argv[1] === "set") {
+        assert.deepEqual(body.argv, ["/usr/lib/rool/runners/rool-llm", "set", "chat", "-agent", "rool", "instructions", "-"]);
         savedInstructions = body.stdin!.trim();
         return execReply("");
       }
-      assert.equal(body.command, "'/usr/lib/rool/runners/rool-llm' 'get' 'chat' '-agent' 'rool' 'instructions'");
+      assert.deepEqual(body.argv, ["/usr/lib/rool/runners/rool-llm", "get", "chat", "-agent", "rool", "instructions"]);
       return execReply(savedInstructions);
-    },
+    }),
   });
   const conversation = (await client.machine("machine").agent("rool")).conversation("chat");
   assert.equal(await conversation.getInstructions(), "");
@@ -317,11 +311,10 @@ test("prompt sends run options", async () => {
   let runInput: unknown;
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input, init) => {
+    fetch: discoverAgents(["rool"], async (input, init) => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       if (
         init?.method !== "POST" ||
         url.pathname !== `${chatPath}/run`
@@ -332,7 +325,7 @@ test("prompt sends run options", async () => {
       }
       runInput = JSON.parse(String(init.body));
       return new Response(null, { status: 202 });
-    },
+    }),
   });
 
   const agent = await client.machine("machine").agent("rool");
@@ -363,13 +356,9 @@ test("prompt sends run options", async () => {
 test("prompt rejects an effort without its model", async () => {
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input) => {
-      const url = new URL(
-        typeof input === "string" || input instanceof URL ? input : input.url,
-      );
-      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
-      throw new Error(`Unexpected request: ${url.pathname}`);
-    },
+    fetch: discoverAgents(["rool"], async () => {
+      throw new Error("Unexpected request");
+    }),
   });
 
   const agent = await client.machine("machine").agent("rool");
@@ -384,11 +373,10 @@ test("prompt rejects an effort without its model", async () => {
 test("follow fails when the run stream stalls", async () => {
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input) => {
+    fetch: discoverAgents(["rool"], async (input) => {
       const url = new URL(
         typeof input === "string" || input instanceof URL ? input : input.url,
       );
-      if (url.pathname === "/v2/machines/machine/exec") return execReply('["rool"]');
       if (url.pathname !== `${chatPath}/run`) {
         throw new Error(`Unexpected request: GET ${url.pathname}`);
       }
@@ -405,7 +393,7 @@ test("follow fails when the run stream stalls", async () => {
       return new Response(body, {
         headers: { "Content-Type": "application/x-ndjson" },
       });
-    },
+    }),
   });
 
   const events: MachineRunEvent[] = [];

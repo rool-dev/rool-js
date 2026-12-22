@@ -99,6 +99,43 @@ test("exec sends an authenticated command with stdin and options without seriali
   assert.deepEqual(await client.machine("test/machine").exec(options), result);
 });
 
+test("execv sends the program and its arguments as they are, with the same options and reply", async () => {
+  const controller = new AbortController();
+  // A shell would need each of these quoted, and would expand $HOME.
+  const argv = ["/usr/bin/printf", "%s\\n", "café & $HOME", "", "-n"];
+  const result: MachineExecResult = {
+    exitCode: 0,
+    stdout: "café & $HOME\n\n-n\n",
+    stderr: "",
+    durationMs: 23,
+  };
+  const bodies: unknown[] = [];
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(String(input), "https://api.example.test/v2/machines/test/execv");
+      assert.equal(init?.method, "POST");
+      assert.equal(init?.signal, controller.signal);
+      bodies.push(JSON.parse(String(init?.body)));
+      return replyTo(result);
+    },
+  });
+  const machine = client.machine("test");
+  assert.deepEqual(
+    await machine.execv(argv, { stdin: "input", timeoutMs: 12_000, signal: controller.signal }),
+    result,
+  );
+  const events: MachineExecEvent[] = [];
+  for await (const event of machine.execvStream(argv, { signal: controller.signal }))
+    events.push(event);
+  assert.deepEqual(events, [
+    { type: "stdout", data: new TextEncoder().encode(result.stdout) },
+    { type: "stderr", data: new Uint8Array(0) },
+    { type: "exit", exitCode: 0, durationMs: 23 },
+  ]);
+  assert.deepEqual(bodies, [{ argv, stdin: "input", timeoutMs: 12_000 }, { argv }]);
+});
+
 test("exec uses server defaults and returns nonzero exit codes with both output streams", async () => {
   const result = {
     exitCode: 7,

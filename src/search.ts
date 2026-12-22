@@ -1,4 +1,3 @@
-import { shellCommand } from "./exec.js";
 import type { RoolMachine } from "./machine.js";
 
 /** Search within one machine. Results reflect current readable files, not a saved index. */
@@ -37,7 +36,7 @@ export interface MachineSearchPage {
 const TYPES = ["conversations", "files", "objects"] as const;
 
 export async function machineSearch(
-  exec: RoolMachine["exec"],
+  execv: RoolMachine["execv"],
   options: MachineSearchOptions,
 ): Promise<MachineSearchPage> {
   options.signal?.throwIfAborted();
@@ -67,11 +66,10 @@ export async function machineSearch(
       Number(cursor.offset) < 1 || Number(cursor.offset) > 1000) invalid("This cursor does not match the search.");
     offset = Number(cursor.offset);
   }
-  const result = await exec({
-    command: shellCommand([
-      "/usr/lib/rool/rool-tool", "machine-search", "-types", types.join(","),
-      "-limit", String(limit), "-offset", String(offset), "--", query,
-    ]),
+  const result = await execv([
+    "/usr/lib/rool/rool-tool", "machine-search", "-types", types.join(","),
+    "-limit", String(limit), "-offset", String(offset), "--", query,
+  ], {
     timeoutMs: 10_000,
     signal: options.signal,
   });

@@ -206,7 +206,7 @@ export class MachineConversations implements MachineAgent {
     machinePath: string,
     readonly id: string,
     private readonly transport: ConversationTransport,
-    private readonly exec: RoolMachine["exec"],
+    private readonly execv: RoolMachine["execv"],
   ) {
     this.collectionPath = `${machinePath}/agents/${encodeURIComponent(id)}/conversations`;
   }
@@ -309,7 +309,7 @@ export class MachineConversations implements MachineAgent {
     conversationId: string,
     options: ConversationRequestOptions,
   ): Promise<MachineConversationMetadata | undefined> {
-    const output = await runRoolLlm(this.exec, ["list", conversationId, "-agent", this.id], options);
+    const output = await runRoolLlm(this.execv, ["list", conversationId, "-agent", this.id], options);
     const result: unknown = JSON.parse(output);
     if (!isObject(result) || !isObject(result.conversations)) throw new Error("Conversation list returned invalid JSON");
     if (!Object.hasOwn(result.conversations, conversationId)) return undefined;
@@ -325,12 +325,12 @@ export class MachineConversations implements MachineAgent {
   ): Promise<MachineConversationMetadata> {
     validateMetadata(metadata);
     try {
-      await runRoolLlm(this.exec, ["new", this.id, "-id", conversationId,
+      await runRoolLlm(this.execv, ["new", this.id, "-id", conversationId,
         ...(metadata.name ? ["-name", metadata.name] : []), ...(metadata.visibility === "shared" ? ["-shared"] : [])], options);
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || error.code !== "conversation_exists") throw error;
-      await runRoolLlm(this.exec, ["set", conversationId, "-agent", this.id, "name", "-"], { signal: options.signal, stdin: metadata.name ?? "" });
-      await runRoolLlm(this.exec, [metadata.visibility === "shared" ? "share" : "unshare", conversationId, "-agent", this.id], options);
+      await runRoolLlm(this.execv, ["set", conversationId, "-agent", this.id, "name", "-"], { signal: options.signal, stdin: metadata.name ?? "" });
+      await runRoolLlm(this.execv, [metadata.visibility === "shared" ? "share" : "unshare", conversationId, "-agent", this.id], options);
     }
     const result = await this.readMetadata(conversationId, options);
     if (!result) throw new Error(`Conversation ${conversationId} is unavailable`);
@@ -341,7 +341,7 @@ export class MachineConversations implements MachineAgent {
     conversationId: string,
     options: ConversationRequestOptions = {},
   ): Promise<string> {
-    return (await runRoolLlm(this.exec, ["get", conversationId, "-agent", this.id, "instructions"], options)).trim();
+    return (await runRoolLlm(this.execv, ["get", conversationId, "-agent", this.id, "instructions"], options)).trim();
   }
 
   async replaceConversationInstructions(
@@ -350,7 +350,7 @@ export class MachineConversations implements MachineAgent {
     options: ConversationRequestOptions = {},
   ): Promise<string> {
     validateInstructions(instructions);
-    await runRoolLlm(this.exec, ["set", conversationId, "-agent", this.id, "instructions", "-"], { signal: options.signal, stdin: instructions });
+    await runRoolLlm(this.execv, ["set", conversationId, "-agent", this.id, "instructions", "-"], { signal: options.signal, stdin: instructions });
     return instructions.trim();
   }
 
@@ -358,7 +358,7 @@ export class MachineConversations implements MachineAgent {
     conversationId: string,
     options: ConversationRequestOptions = {},
   ): Promise<void> {
-    await runRoolLlm(this.exec, ["delete", conversationId, "-agent", this.id], options);
+    await runRoolLlm(this.execv, ["delete", conversationId, "-agent", this.id], options);
     this.conversations.delete(conversationId);
   }
 
@@ -426,7 +426,7 @@ export class MachineConversations implements MachineAgent {
     options: ConversationRequestOptions = {},
   ): Promise<boolean> {
     try {
-      const output = await runRoolLlm(this.exec, ["stop", conversationId, "-agent", this.id], options);
+      const output = await runRoolLlm(this.execv, ["stop", conversationId, "-agent", this.id], options);
       return output.includes("requested");
     } catch (error) {
       if (error instanceof Error && "code" in error && (error.code === "conversation_not_found" || error.code === "agent_not_found" || error.code === "run_not_found")) return false;

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { RoolClient, RoolProblem } from "../src/index.js";
-import { agentFailure, execBody, execReply } from "./helpers/exec.js";
+import { agentFailure, execBody, execReply, type ExecvBody } from "./helpers/exec.js";
 
-const execPath = "/v2/machines/machine/exec";
+const execvPath = "/v2/machines/machine/execv";
 const collectionPath = "/v2/machines/machine/agents/rool/conversations";
-const runner = "'/usr/lib/rool/runners/rool-llm'";
+const runner = "/usr/lib/rool/runners/rool-llm";
 const metadata = {
   name: "Research",
   visibility: "private" as const,
@@ -16,7 +15,7 @@ const metadata = {
 };
 
 function setup(respond: (path: string, init?: RequestInit) => Response | Promise<Response>) {
-  const requests: Array<{ path: string; method: string; body: ReturnType<typeof execBody> }> = [];
+  const requests: Array<{ path: string; method: string; body: ExecvBody }> = [];
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {
@@ -29,15 +28,16 @@ function setup(respond: (path: string, init?: RequestInit) => Response | Promise
 }
 
 async function setupAgent(respond: Parameters<typeof setup>[0]) {
-  const { machine, requests } = setup((path, init) => path === execPath && execBody(init).command === `${runner} 'agents'`
+  const { machine, requests } = setup((path, init) => path === execvPath && verb(init) === "agents"
     ? execReply('["rool"]') : respond(path, init));
   const agent = await machine.agent("rool");
-  assert.deepEqual(requests.shift(), { path: execPath, method: "POST", body: { command: `${runner} 'agents'` } });
+  assert.deepEqual(requests.shift(), { path: execvPath, method: "POST", body: { argv: [runner, "agents"] } });
   return { agent, requests };
 }
 
-function command(init?: RequestInit): string {
-  return execBody(init).command;
+/** The rool-llm subcommand of an execv request, such as "agents" or "new". */
+function verb(init?: RequestInit): string {
+  return execBody(init).argv[1];
 }
 
 function listing(id = "chat"): Response {
@@ -47,9 +47,9 @@ function listing(id = "chat"): Response {
 test("listAgents executes discovery once, validates names and forwards cancellation", async () => {
   const { signal } = new AbortController();
   const { machine, requests } = setup((path, init) => {
-    assert.equal(path, execPath);
+    assert.equal(path, execvPath);
     assert.equal(init?.signal, signal);
-    assert.equal(command(init), `${runner} 'agents'`);
+    assert.deepEqual(execBody(init).argv, [runner, "agents"]);
     return execReply('["base", "custom-agent", "rool", "../bad", "New.Name", "bad-"]');
   });
   const agents = await machine.listAgents({ signal });
@@ -71,7 +71,7 @@ test("agent conversation handles are lazy, cached and validate IDs", async () =>
 test("selection trusts current discovery rather than a previously cached handle", async () => {
   let names = ["rool", "new-agent"];
   const { machine, requests } = setup(path => {
-    assert.equal(path, execPath);
+    assert.equal(path, execvPath);
     return execReply(JSON.stringify(names));
   });
   await assert.rejects(machine.agent("missing"), /No agent named "missing"/);
@@ -91,25 +91,25 @@ test("discovery rejects malformed output and preserves exec permission failures"
   await assert.rejects(machine.agent("base"), error => error instanceof RoolProblem && error.status === 403);
 });
 
-test("create, get and delete use exec while collection listing and turns keep their routes", async () => {
+test("create, get and delete use execv while collection listing and turns keep their routes", async () => {
   let deleted = false;
   const { agent, requests } = await setupAgent((path, init) => {
     if (path === collectionPath) return Response.json({ conversations: { chat: metadata } });
     if (path === `${collectionPath}/chat/turns`) return Response.json({ turns: [], reset: true, isRunning: false });
-    assert.equal(path, execPath);
-    if (command(init).includes("'delete'")) {
+    assert.equal(path, execvPath);
+    if (verb(init) === "delete") {
       deleted = true;
       return execReply("");
     }
     if (deleted) return agentFailure("conversation_not_found");
-    if (command(init).includes("'new'")) return execReply("/agents/rool/conversations/chat\n");
+    if (verb(init) === "new") return execReply("/agents/rool/conversations/chat\n");
     return listing();
   });
   const conversation = await agent.createConversation({ id: "chat", name: "Research" });
   assert.equal(conversation, agent.conversation("chat"));
   assert.deepEqual(requests.slice(0, 2).map(r => r.body), [
-    { command: `${runner} 'new' 'rool' '-id' 'chat' '-name' 'Research'` },
-    { command: `${runner} 'list' 'chat' '-agent' 'rool'` },
+    { argv: [runner, "new", "rool", "-id", "chat", "-name", "Research"] },
+    { argv: [runner, "list", "chat", "-agent", "rool"] },
   ]);
   assert.deepEqual(await agent.listConversations(), [{ id: "chat", agentId: "rool", ...metadata }]);
   assert.deepEqual(await conversation.get(), { ...metadata, turns: [] });
@@ -120,40 +120,41 @@ test("create, get and delete use exec while collection listing and turns keep th
 
 test("replace updates an existing conversation using stdin, sharing and readback", async () => {
   const signal = new AbortController().signal;
-  const name = "O'Brien $(touch /tmp/not-run)\n`id`";
+  const name = "O'Brien & café\nDraft (2)";
   const { agent, requests } = await setupAgent((path, init) => {
-    assert.equal(path, execPath);
+    assert.equal(path, execvPath);
     assert.equal(init?.signal, signal);
-    if (command(init).includes("'new'")) return agentFailure("conversation_exists");
-    if (command(init).includes("'list'")) return listing();
+    if (verb(init) === "new") return agentFailure("conversation_exists");
+    if (verb(init) === "list") return listing();
     return execReply("");
   });
   assert.deepEqual(await agent.conversation("chat").replace({ name, visibility: "shared" }, { signal }), metadata);
-  const args = JSON.parse(execFileSync("bash", ["-c", `node -e 'console.log(JSON.stringify(process.argv.slice(1)))' ${requests[0]!.body.command}`], { encoding: "utf8" }));
-  assert.deepEqual(args, ["/usr/lib/rool/runners/rool-llm", "new", "rool", "-id", "chat", "-name", name, "-shared"]);
+  // The name reaches rool-llm as one argument, unchanged.
+  assert.deepEqual(requests[0]?.body, { argv: [runner, "new", "rool", "-id", "chat", "-name", name, "-shared"] });
   assert.deepEqual(requests.slice(1).map(r => r.body), [
-    { command: `${runner} 'set' 'chat' '-agent' 'rool' 'name' '-'`, stdin: name },
-    { command: `${runner} 'share' 'chat' '-agent' 'rool'` },
-    { command: `${runner} 'list' 'chat' '-agent' 'rool'` },
+    { argv: [runner, "set", "chat", "-agent", "rool", "name", "-"], stdin: name },
+    { argv: [runner, "share", "chat", "-agent", "rool"] },
+    { argv: [runner, "list", "chat", "-agent", "rool"] },
   ]);
   requests.length = 0;
   await agent.conversation("chat").replace({ visibility: "private" }, { signal });
-  assert.deepEqual(requests[1]?.body, { command: `${runner} 'set' 'chat' '-agent' 'rool' 'name' '-'`, stdin: "" });
-  assert.equal(requests[2]?.body.command, `${runner} 'unshare' 'chat' '-agent' 'rool'`);
+  assert.deepEqual(requests[1]?.body, { argv: [runner, "set", "chat", "-agent", "rool", "name", "-"], stdin: "" });
+  assert.deepEqual(requests[2]?.body, { argv: [runner, "unshare", "chat", "-agent", "rool"] });
 });
 
-test("a selected agent owns exec commands and the untouched run and streaming routes", async () => {
+test("a selected agent owns execv requests and the untouched run and streaming routes", async () => {
   const agentId = "custom-agent";
   const listPath = `/v2/machines/machine/agents/${agentId}/conversations`;
   const path = `${listPath}/chat`;
   const { machine, requests } = setup((url, init) => {
-    if (url === execPath) {
-      const cmd = command(init);
-      if (cmd === `${runner} 'agents'`) return execReply(JSON.stringify(["rool", agentId]));
-      if (cmd.includes("'list'")) return listing();
-      if (cmd.includes("'get'")) return execReply("Be brief\n");
-      if (cmd.includes("'stop'")) return execReply("stop requested\n");
-      return execReply("");
+    if (url === execvPath) {
+      switch (verb(init)) {
+        case "agents": return execReply(JSON.stringify(["rool", agentId]));
+        case "list": return listing();
+        case "get": return execReply("Be brief\n");
+        case "stop": return execReply("stop requested\n");
+        default: return execReply("");
+      }
     }
     if (url === listPath) return Response.json({ conversations: { chat: metadata } });
     if (url === `${path}/turns`) return Response.json({ turns: [], reset: true, isRunning: false });
@@ -174,8 +175,8 @@ test("a selected agent owns exec commands and the untouched run and streaming ro
   await chat.delete();
   assert.equal(rool.conversation("chat"), stock);
   assert.notEqual(agent.conversation("chat"), chat);
-  for (const request of requests.slice(1).filter(r => r.path === execPath)) assert(request.body.command.includes("'custom-agent'"));
-  assert.deepEqual(requests.filter(r => r.path !== execPath).map(r => `${r.method} ${r.path}`), [
+  for (const request of requests.slice(1).filter(r => r.path === execvPath)) assert(request.body.argv.includes(agentId));
+  assert.deepEqual(requests.filter(r => r.path !== execvPath).map(r => `${r.method} ${r.path}`), [
     `POST ${path}/run`, `GET ${listPath}`, `GET ${path}/turns`, `GET ${path}/run`,
   ]);
 });
@@ -183,17 +184,16 @@ test("a selected agent owns exec commands and the untouched run and streaming ro
 test("agent.prompt creates before acceptance and propagates failures without deleting history", async () => {
   let fail = false;
   const { agent, requests } = await setupAgent((path, init) => {
-    if (path === execPath) {
-      if (command(init).includes("'new'")) return execReply("");
-      const id = /'list' '([^']+)'/.exec(command(init))![1];
-      return listing(id);
+    if (path === execvPath) {
+      const [, subcommand, id] = execBody(init).argv;
+      return subcommand === "new" ? execReply("") : listing(id);
     }
     return fail ? Response.json({ title: "Busy", status: 409, code: "current_run_exists" }, { status: 409 }) : new Response(null, { status: 202 });
   });
   const chat = await agent.prompt("Hello", { model: "rool-1", effort: "standard", attachments: ["/rool-drive/report.pdf"] });
   assert.equal(chat, agent.conversation(chat.id));
   assert.match(chat.id, /^[A-Za-z0-9-]+$/);
-  assert.equal(requests[0]?.body.command, `${runner} 'new' 'rool' '-id' '${chat.id}'`);
+  assert.deepEqual(requests[0]?.body, { argv: [runner, "new", "rool", "-id", chat.id] });
   assert.deepEqual(requests[2], { path: `${collectionPath}/${chat.id}/run`, method: "POST", body: {
     content: [{ type: "text", text: "Hello" }, { type: "attachment", path: "/rool-drive/report.pdf" }], model: "rool-1", effort: "standard",
   } });
@@ -201,7 +201,7 @@ test("agent.prompt creates before acceptance and propagates failures without del
   fail = true;
   await assert.rejects(agent.prompt("Hello", { id: "chat", name: "Research", visibility: "shared" }), error => error instanceof RoolProblem && error.status === 409);
   assert.equal(requests.length, 3);
-  assert.equal(requests[0]?.body.command, `${runner} 'new' 'rool' '-id' 'chat' '-name' 'Research' '-shared'`);
+  assert.deepEqual(requests[0]?.body, { argv: [runner, "new", "rool", "-id", "chat", "-name", "Research", "-shared"] });
 });
 
 test("cancellation maps requested, idle and missing replies without swallowing other errors", async () => {
@@ -212,7 +212,7 @@ test("cancellation maps requested, idle and missing replies without swallowing o
   ] as const) {
     const { agent, requests } = await setupAgent(response);
     assert.equal(await agent.conversation("chat").cancel(), expected);
-    assert.equal(requests[0]?.body.command, `${runner} 'stop' 'chat' '-agent' 'rool'`);
+    assert.deepEqual(requests[0]?.body, { argv: [runner, "stop", "chat", "-agent", "rool"] });
   }
   const { agent } = await setupAgent(() => agentFailure("forbidden"));
   await assert.rejects(agent.conversation("chat").cancel(), { code: "forbidden" });
@@ -228,7 +228,7 @@ test("instructions preserve stdin exactly, trim the response and retain runner e
   });
   const chat = agent.conversation("chat");
   assert.equal(await chat.replaceInstructions(text, { signal }), text.trim());
-  assert.deepEqual(requests[0]?.body, { command: `${runner} 'set' 'chat' '-agent' 'rool' 'instructions' '-'`, stdin: text });
+  assert.deepEqual(requests[0]?.body, { argv: [runner, "set", "chat", "-agent", "rool", "instructions", "-"], stdin: text });
   response = () => agentFailure("instructions_too_long", { limit: 10000 });
   await assert.rejects(chat.replaceInstructions(text, { signal }), { code: "instructions_too_long", message: 'diagnostic before failure\n{"code":"instructions_too_long","limit":10000}' });
 });
@@ -270,12 +270,12 @@ test("metadata is validated, missing conversations return undefined, failed crea
   const failed = await setupAgent(() => agentFailure("disk_full"));
   await assert.rejects(failed.agent.createConversation({ id: "chat" }), { code: "disk_full" });
   assert.equal(failed.requests.length, 1);
-  for (const name of ["", " leading", "trailing ", "x".repeat(256), "nul\0name"]) {
+  for (const name of ["", " leading", "trailing ", "x".repeat(256)]) {
     await assert.rejects(agent.conversation("chat").replace({ name, visibility: "private" }));
   }
 });
 
-test("an abort between create and readback prevents the next exec", async () => {
+test("an abort between create and readback prevents the next request", async () => {
   const controller = new AbortController();
   const { agent, requests } = await setupAgent(() => {
     controller.abort();

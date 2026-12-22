@@ -68,9 +68,12 @@ export interface MachineSettingsApi {
   setInstructions(instructions: string): Promise<string>;
 }
 
-export interface MachineExecOptions {
+export interface MachineExecOptions extends MachineExecvOptions {
   /** Bash command, run in a fresh shell with the member's home as its initial directory. */
   command: string;
+}
+
+export interface MachineExecvOptions {
   /** UTF-8 text passed to standard input. */
   stdin?: string;
   /** Server execution timeout; defaults to 30,000 ms, clamped to 1,000–350,000 ms. */
@@ -228,7 +231,7 @@ export class RoolMachine {
 
   /** Agents available on this machine. */
   async listAgents(options: ConversationRequestOptions = {}): Promise<MachineAgent[]> {
-    const agents: unknown = JSON.parse(await runRoolLlm(this.exec.bind(this), ["agents"], options));
+    const agents: unknown = JSON.parse(await runRoolLlm(this.execv.bind(this), ["agents"], options));
     if (!Array.isArray(agents) || !agents.every(id => typeof id === "string")) {
       throw new Error("Agent list returned invalid JSON");
     }
@@ -245,7 +248,7 @@ export class RoolMachine {
   private agentHandle(id: string): MachineAgent {
     let agent = this.agentHandles.get(id);
     if (!agent) {
-      agent = new MachineConversations(this.id, this.path, id, this.transport, this.exec.bind(this));
+      agent = new MachineConversations(this.id, this.path, id, this.transport, this.execv.bind(this));
       this.agentHandles.set(id, agent);
     }
     return agent;
@@ -253,7 +256,7 @@ export class RoolMachine {
 
   /** Search readable machine content. */
   search(options: MachineSearchOptions): Promise<MachineSearchPage> {
-    return machineSearch(this.exec.bind(this), options);
+    return machineSearch(this.execv.bind(this), options);
   }
 
   /** The models a prompt here may use; refetch on `providers_changed`. */
@@ -265,7 +268,7 @@ export class RoolMachine {
 
   /** Disk usage against the plan, split by what uses it. A first call on a large machine can take a while. */
   getStorage(options: { signal?: AbortSignal } = {}): Promise<MachineStorage> {
-    return machineStorage(this.exec.bind(this), options);
+    return machineStorage(this.execv.bind(this), options);
   }
 
   /** CPU and memory as the machine sees them. Reading never starts a stopped machine. */
@@ -283,37 +286,43 @@ export class RoolMachine {
   }
 
   /** Run a command as the authenticated editor and collect its output as text. */
-  async exec(options: MachineExecOptions): Promise<MachineExecResult> {
-    const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
-    const output = { stdout: "", stderr: "" };
-    for await (const event of this.execStream(options)) {
-      if (event.type === "exit") {
-        return {
-          exitCode: event.exitCode,
-          stdout: output.stdout + decoders.stdout.decode(),
-          stderr: output.stderr + decoders.stderr.decode(),
-          durationMs: event.durationMs,
-        };
-      }
-      output[event.type] += decoders[event.type].decode(event.data, {
-        stream: true,
-      });
-    }
-    throw new Error("The command's output ended before its exit");
+  exec(options: MachineExecOptions): Promise<MachineExecResult> {
+    return collectExec(this.execStream(options));
   }
 
   /** Run a command and receive its output as it is produced, as bytes; the last event is its exit. */
   async *execStream(
     options: MachineExecOptions,
   ): AsyncGenerator<MachineExecEvent> {
-    const { command, stdin, timeoutMs, asUserId, signal } = options;
-    const response = await this.transport.request(`${this.path}/exec`, {
+    const { command, ...rest } = options;
+    yield* this.execRequest("exec", { command }, rest);
+  }
+
+  /** Run a program without a shell and collect its output as text. More efficient than `exec`, which starts a shell first. `argv[0]` is the program's absolute path. The program starts in the member's home directory, as a command run with `exec` does. */
+  execv(argv: readonly string[], options: MachineExecvOptions = {}): Promise<MachineExecResult> {
+    return collectExec(this.execvStream(argv, options));
+  }
+
+  /** Run a program with these arguments, without a shell, and receive its output as it is produced. */
+  async *execvStream(
+    argv: readonly string[],
+    options: MachineExecvOptions = {},
+  ): AsyncGenerator<MachineExecEvent> {
+    yield* this.execRequest("execv", { argv }, options);
+  }
+
+  private async *execRequest(
+    route: "exec" | "execv",
+    program: { command: string } | { argv: readonly string[] },
+    { stdin, timeoutMs, asUserId, signal }: MachineExecvOptions,
+  ): AsyncGenerator<MachineExecEvent> {
+    const response = await this.transport.request(`${this.path}/${route}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/vnd.rool.exec-stream",
       },
-      body: JSON.stringify({ command, stdin, timeoutMs, asUserId }),
+      body: JSON.stringify({ ...program, stdin, timeoutMs, asUserId }),
       signal,
     });
     yield* readExecStream(response);
@@ -667,4 +676,24 @@ class MachineInvitesClient implements MachineInvitesApi {
       { method: "DELETE" },
     );
   }
+}
+
+// Output decoded as text, collected until the exit.
+async function collectExec(events: AsyncIterable<MachineExecEvent>): Promise<MachineExecResult> {
+  const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+  const output = { stdout: "", stderr: "" };
+  for await (const event of events) {
+    if (event.type === "exit") {
+      return {
+        exitCode: event.exitCode,
+        stdout: output.stdout + decoders.stdout.decode(),
+        stderr: output.stderr + decoders.stderr.decode(),
+        durationMs: event.durationMs,
+      };
+    }
+    output[event.type] += decoders[event.type].decode(event.data, {
+      stream: true,
+    });
+  }
+  throw new Error("The command's output ended before its exit");
 }

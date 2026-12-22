@@ -1,6 +1,9 @@
-import type { MachineExecOptions } from "../../src/index.js";
+import type { MachineExecvOptions } from "../../src/index.js";
 
-export function execBody(init?: RequestInit): MachineExecOptions {
+/** What an execv request carries: the program and its arguments, then the caller's options. */
+export type ExecvBody = { argv: string[] } & MachineExecvOptions;
+
+export function execBody(init?: RequestInit): ExecvBody {
   return JSON.parse(String(init?.body));
 }
 
@@ -25,4 +28,15 @@ export function execReply(stdout: string, stderr = "", exitCode = 0): Response {
 
 export function agentFailure(code: string, extra: Record<string, unknown> = {}): Response {
   return execReply("", `diagnostic before failure\n${JSON.stringify({ code, ...extra })}\n`, 1);
+}
+
+/** A fetch that answers agent discovery, `rool-llm agents`, with these names.
+ *  Every other request goes to `respond`. */
+export function discoverAgents(agents: string[], respond: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+    return pathname.endsWith("/execv") && execBody(init).argv[1] === "agents"
+      ? execReply(JSON.stringify(agents))
+      : respond(input, init);
+  };
 }

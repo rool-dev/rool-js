@@ -38,13 +38,13 @@ const observingFetch: typeof fetch = async (input, init) => {
     url.pathname,
   );
   const response = await checkedFetch(input, init);
-  if (url.pathname.endsWith("/exec") && JSON.parse(String(init?.body)).command.includes("'stop'")) runStops++;
+  if (url.pathname.endsWith("/execv") && JSON.parse(String(init?.body)).argv.includes("stop")) runStops++;
   if (!isRun) return response;
 
   if (init?.method === "POST") {
     runPosts++;
   } else if (init?.method === "DELETE") {
-    assert.fail("SDK cancellation must use exec");
+    assert.fail("SDK cancellation must use execv");
   } else if (response.status === 200) {
     assert(
       response.headers.get("Content-Type")?.startsWith("application/x-ndjson"),

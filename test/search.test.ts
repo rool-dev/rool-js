@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { RoolClient, RoolProblem, type MachineSearchOptions } from "../src/index.js";
-import { execBody, execReply } from "./helpers/exec.js";
+import { discoverAgents, execBody, execReply } from "./helpers/exec.js";
 
 const hit = { type: "conversations", agentId: "base", conversationId: "chat", path: "/agents/base/conversations/chat", title: "Budget", snippet: "R&D", modifiedAt: "2026-01-01T00:00:00Z", score: 1 };
 
@@ -12,24 +11,25 @@ function cursor(query: string, types: string[], offset: number): string {
   return Buffer.from(JSON.stringify({ query: fingerprint, offset })).toString("base64url");
 }
 
-test("search quotes arguments, forwards timeout and cancellation, and preserves legacy cursors", async () => {
+test("search sends its arguments as they are, forwards timeout and cancellation, and preserves legacy cursors", async () => {
   const controller = new AbortController();
   const query = "-R&D / café's $(id)";
   const types = ["conversations", "objects"];
   let searches = 0;
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
-    fetch: async (input, init) => {
-      assert.equal(new URL(String(input)).pathname, "/v2/machines/test/exec");
+    fetch: discoverAgents(["base"], async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/machines/test/execv");
       assert.equal(init?.method, "POST");
       const body = execBody(init);
-      if (body.command.endsWith("'agents'")) return execReply('["base"]');
       assert.equal(body.timeoutMs, 10_000);
       assert.equal(init?.signal, controller.signal);
-      const args = JSON.parse(execFileSync("bash", ["-c", `node -e 'console.log(JSON.stringify(process.argv.slice(1)))' ${body.command}`], { encoding: "utf8" }));
-      assert.deepEqual(args, ["/usr/lib/rool/rool-tool", "machine-search", "-types", types.join(","), "-limit", "10", "-offset", String(10 + searches++), "--", query]);
+      assert.deepEqual(body.argv, [
+        "/usr/lib/rool/rool-tool", "machine-search", "-types", types.join(","),
+        "-limit", "10", "-offset", String(10 + searches++), "--", query,
+      ]);
       return execReply(JSON.stringify({ results: [hit], hasMore: searches === 1, incomplete: false }));
-    },
+    }),
   });
   const machine = client.machine("test");
   const options = { query: ` ${query} `, types: ["objects", "conversations"] as const, limit: 10, signal: controller.signal };
@@ -43,7 +43,7 @@ test("search applies defaults and retains incomplete results", async () => {
   const client = new RoolClient({
     fetch: async (_input, init) => {
       assert.deepEqual(execBody(init), {
-        command: "'/usr/lib/rool/rool-tool' 'machine-search' '-types' 'conversations,files,objects' '-limit' '30' '-offset' '0' '--' 'lighthouse'",
+        argv: ["/usr/lib/rool/rool-tool", "machine-search", "-types", "conversations,files,objects", "-limit", "30", "-offset", "0", "--", "lighthouse"],
         timeoutMs: 10_000,
       });
       return execReply('{"results":[],"hasMore":false,"incomplete":true}');
@@ -65,7 +65,6 @@ test("search validates queries, types, limits and cursors before exec", async ()
   ]) {
     await assert.rejects(machine.search(options as MachineSearchOptions), error => error instanceof Error && !(error instanceof RoolProblem) && !("status" in error) && !error.message.includes("reached the network"));
   }
-  await assert.rejects(machine.search({ query: "a\0b" }), /NUL/);
 });
 
 test("search rejects malformed guest output and surfaces exec failures", async () => {

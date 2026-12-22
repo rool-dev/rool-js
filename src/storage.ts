@@ -1,10 +1,9 @@
 import type { RoolMachine } from "./machine.js";
 import type { MachineStorage } from "./types.js";
 
-export async function machineStorage(exec: RoolMachine["exec"], options: { signal?: AbortSignal }): Promise<MachineStorage> {
+export async function machineStorage(execv: RoolMachine["execv"], options: { signal?: AbortSignal }): Promise<MachineStorage> {
   // Above rool-tool's own 60 s wait for a cold walk of a large disk.
-  const result = await exec({
-    command: "'/usr/lib/rool/rool-tool' 'disk-usage'",
+  const result = await execv(["/usr/lib/rool/rool-tool", "disk-usage"], {
     timeoutMs: 70_000,
     signal: options.signal,
   });

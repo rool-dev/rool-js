@@ -12,6 +12,7 @@ const smokeTests = [
   { name: "account events", file: "event-routes.test.ts" },
   { name: "voucher routes", file: "voucher-routes.test.ts" },
   { name: "machine routes", file: "machine-routes.test.ts" },
+  { name: "machine execv routes", file: "machine-execv-routes.test.ts" },
   {
     name: "machine MCP connection routes",
     file: "mcp-connection-routes.test.ts",

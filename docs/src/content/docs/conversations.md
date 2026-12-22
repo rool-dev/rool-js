@@ -19,7 +19,7 @@ const chat = await agent.prompt(
 
 `agent.prompt()` creates a private conversation and returns it as soon as the machine accepts the prompt. The agent keeps working if you disconnect.
 
-Listing and selecting agents both run [shell commands](/commands/) on the machine, so an [API token](/authentication/#api-tokens) needs access to run commands for this example.
+Listing and selecting agents both run commands on the machine, so an [API token](/authentication/#api-tokens) needs access to [run commands](/commands/) for this example.
 
 ## Stream an answer
 

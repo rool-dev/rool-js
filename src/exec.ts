@@ -1,17 +1,10 @@
-// The exec route's reply is the machine's own output frames, passed on unread:
+// The exec and execv routes' reply is the machine's own output frames, passed on unread:
 // [kind u8][length u32 BE][payload]. 1 stdout, 2 stderr, 3 error (text), 4 exit (JSON).
 
 export type MachineExecEvent =
   | { type: "stdout"; data: Uint8Array }
   | { type: "stderr"; data: Uint8Array }
   | { type: "exit"; exitCode: number; durationMs: number };
-
-export function shellCommand(args: readonly string[]): string {
-  return args.map(arg => {
-    if (arg.includes("\0")) throw new Error("Command arguments must not contain NUL");
-    return "'" + arg.replaceAll("'", "'\\''") + "'";
-  }).join(" ");
-}
 
 const STDOUT = 1;
 const STDERR = 2;

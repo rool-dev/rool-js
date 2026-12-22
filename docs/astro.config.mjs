@@ -35,7 +35,7 @@ export default defineConfig({
             { label: "Machine images", link: "/machine-images/" },
             { label: "Files", link: "/files/" },
             { label: "Agents and conversations", link: "/conversations/" },
-            { label: "Shell execution", link: "/commands/" },
+            { label: "Running commands", link: "/commands/" },
             { label: "Live updates", link: "/live-updates/" },
           ],
         },

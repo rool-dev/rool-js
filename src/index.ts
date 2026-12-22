@@ -117,6 +117,7 @@ export type {
   MachineCheckpointsApi,
   MachineExecOptions,
   MachineExecResult,
+  MachineExecvOptions,
   MachineInvitesApi,
   MachineMcpProvidersApi,
   MachineMcpConnectionsApi,

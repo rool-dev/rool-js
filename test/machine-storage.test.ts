@@ -15,10 +15,10 @@ test("getStorage reads machine storage details and forwards cancellation", async
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {
-      assert.equal(new URL(String(input)).pathname, "/v2/machines/machine%2Fid/exec");
+      assert.equal(new URL(String(input)).pathname, "/v2/machines/machine%2Fid/execv");
       assert.equal(init?.method, "POST");
       assert.equal(init?.signal, controller.signal);
-      assert.deepEqual(execBody(init), { command: "'/usr/lib/rool/rool-tool' 'disk-usage'", timeoutMs: 70_000 });
+      assert.deepEqual(execBody(init), { argv: ["/usr/lib/rool/rool-tool", "disk-usage"], timeoutMs: 70_000 });
       return execReply(JSON.stringify({ used_bytes: 120, plan_bytes: 100, grace_ends_at: Date.parse(storage.graceEndsAt!) / 1000, areas: storage.areas }));
     },
   });
