@@ -16,6 +16,7 @@ test("provider authorization encodes IDs and does not create a connection first"
   const authorization: McpAuthorization = {
     authorizationId: "auth-id",
     authorizationUrl: "https://example.test/authorize",
+    privacyDisclosureMd: "Read the [Privacy Policy](https://example.test/privacy).",
     expiresAt: "2026-09-02T13:42:44.165Z",
   };
   const client = new RoolClient({

@@ -500,6 +500,8 @@ export interface McpAuthorization {
   /** Opaque identifier unique to this OAuth start, not the OAuth state. */
   authorizationId: string;
   authorizationUrl: string;
+  /** Show before opening authorizationUrl. Markdown paragraphs and HTTPS links only. */
+  privacyDisclosureMd?: string;
   expiresAt: string;
 }
 
