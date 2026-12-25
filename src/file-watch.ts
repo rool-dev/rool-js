@@ -9,7 +9,7 @@ type Scope = {
   path: MachineFilePath;
   depth: FileDepth;
   entries: Map<MachineFilePath, MachineFileInfo>;
-  listeners: Set<(scope: Scope, feedError: unknown) => void>;
+  listeners: Set<(scope: Scope) => void>;
   controller: AbortController;
   request: AbortController | null;
   updates: SyncUpdate[];
@@ -61,32 +61,33 @@ export class FileWatches {
   private readonly scopes = new Map<string, Scope>();
   private controller: AbortController | null = null;
   private token: string | null = null;
-  private error: unknown = null;
+  private syncError: unknown = null;
 
   constructor(
     private readonly snapshot: (path: MachineFilePath, depth: FileDepth, signal: AbortSignal) => Promise<MachineFileInfo[]>,
     private readonly changes: (token: string | undefined, signal: AbortSignal, wait?: number) => Promise<SyncReport>,
   ) {}
 
-  watch(path: MachineFilePath, depth: FileDepth, listener: (entries: MachineFileInfo[], loading: boolean, error: unknown) => void): () => void {
+  watch(path: MachineFilePath, depth: FileDepth, listener: (entries: MachineFileInfo[], loading: boolean, error: unknown, syncError: unknown) => void): () => void {
     const key = `${depth}:${path}`;
     let scope = this.scopes.get(key);
     if (!scope) {
       scope = { path, depth, entries: new Map(), listeners: new Set(), controller: new AbortController(), request: null, updates: [], loading: true, error: null };
       this.scopes.set(key, scope);
     }
-    const notify = (value: Scope, feedError: unknown) => listener(
+    const notify = (value: Scope) => listener(
       structuredClone([...value.entries.values()].sort((a, b) => a.path.localeCompare(b.path))),
       value.loading,
-      value.error ?? feedError,
+      value.error,
+      this.syncError,
     );
     scope.listeners.add(notify);
-    notify(scope, this.error);
+    notify(scope);
     if (!this.controller) {
       const controller = new AbortController();
       this.controller = controller;
       void this.run(controller);
-    } else if (this.token && scope.loading && !scope.request) {
+    } else if ((this.token || this.syncError !== null) && scope.loading && !scope.request) {
       this.load(scope);
     }
     const owned = scope;
@@ -103,7 +104,7 @@ export class FileWatches {
     this.controller?.abort();
     this.controller = null;
     this.token = null;
-    this.error = null;
+    this.syncError = null;
     for (const scope of this.scopes.values()) {
       scope.controller.abort();
       scope.request?.abort();
@@ -114,7 +115,7 @@ export class FileWatches {
 
   private emit(scope: Scope): void {
     for (const listener of [...scope.listeners]) {
-      if (scope.listeners.has(listener)) listener(scope, this.error);
+      if (scope.listeners.has(listener)) listener(scope);
     }
   }
 
@@ -169,7 +170,9 @@ export class FileWatches {
     while (!controller.signal.aborted) {
       try {
         const token = this.token;
-        const report = await this.changes(token ?? undefined, controller.signal, token ? 30 : undefined);
+        // Check for missed changes immediately on reconnect, then resume long polling.
+        const recovering = this.syncError !== null;
+        const report = await this.changes(token ?? undefined, controller.signal, token && !recovering ? 30 : undefined);
         if (controller.signal.aborted) return;
         if (report.status === "invalid") {
           this.token = null;
@@ -182,10 +185,9 @@ export class FileWatches {
           continue;
         }
         this.token = report.token;
-        const recovering = this.error !== null;
-        this.error = null;
+        this.syncError = null;
         if (!token) {
-          // The shallow root REPORT gives a machine-wide cursor, not a tree.
+          // Re-read even successful pre-cursor snapshots to cover changes before this cursor.
           for (const scope of this.scopes.values()) this.load(scope, true);
         } else {
           for (const scope of this.scopes.values()) {
@@ -202,8 +204,12 @@ export class FileWatches {
         delay = 250;
       } catch (error) {
         if (controller.signal.aborted) return;
-        this.error = error;
-        for (const scope of this.scopes.values()) this.emit(scope);
+        this.syncError = error;
+        for (const scope of this.scopes.values()) {
+          // A failed initial REPORT shouldn't block otherwise readable paths.
+          if (!this.token && scope.loading && !scope.request) this.load(scope);
+          else this.emit(scope);
+        }
         await pause(retryDelay(error, delay), controller.signal);
         delay = Math.min(delay * 2, 5_000);
       }

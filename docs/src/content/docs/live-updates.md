@@ -33,6 +33,8 @@ const stopFolder = machine.files.watchDirectory("/rool-drive", (view) => {
 });
 ```
 
+For files and directories, `error` means the metadata request failed. A separate `syncError` means live updates are interrupted. When `loading` is false and `error` is null, you can still display the snapshot. It may be out of date until the SDK reconnects and clears `syncError`. You don't need to restart the watch.
+
 By default, a directory watch covers its immediate children. Watch each folder as the user expands it. For a file preview, `machine.files.watchFile(path, listener)` gives you the file's metadata. Fetch its contents with `machine.files.read(path)` when the ETag changes.
 
 ### Conversations

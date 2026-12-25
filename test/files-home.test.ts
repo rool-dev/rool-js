@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RoolClient, type MachineFilePath } from "../src/index.js";
+import { RoolClient, type MachineDirectoryView, type MachineFilePath, type MachineFileView } from "../src/index.js";
 
 const prefix = "/v2/machines/machine/dav";
 const home: MachineFilePath = "/home/u10000";
@@ -105,6 +105,29 @@ test("unknown roots are accepted but malformed and foreign-machine hrefs are rej
       fetch: async () => listing(entry("/foo/a").replace(`${prefix}/foo/a`, href)),
     });
     await assert.rejects(client.machine("machine").files.list(), /invalid|outside/);
+  }
+});
+
+test("public file and directory watches distinguish a failed feed from missing or unreadable data", { timeout: 2000 }, async t => {
+  const interrupted = new TypeError("Load failed");
+  const client = new RoolClient({
+    fetch: async (input, init) => {
+      if (init?.method === "REPORT") throw interrupted;
+      return new URL(String(input)).pathname === prefix + home ? listing(entry(home, true)) : new Response(null, { status: 404 });
+    },
+  });
+  const files = client.machine("machine").files;
+  const folder = await new Promise<MachineDirectoryView>(resolve => {
+    t.after(files.watchDirectory(home, view => { if (!view.loading) resolve(view); }));
+  });
+  const file = await new Promise<MachineFileView>(resolve => {
+    t.after(files.watchFile(cache, view => { if (!view.loading) resolve(view); }));
+  });
+  assert.equal(folder.directory?.path, home);
+  assert.equal(file.entry, null);
+  for (const view of [folder, file]) {
+    assert.equal(view.error, null);
+    assert.equal(view.syncError, interrupted);
   }
 });
 

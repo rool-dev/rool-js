@@ -20,10 +20,11 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function setup() {
+function setup(bootstrap?: () => Promise<SyncReport>) {
   const values = [info("/rool-drive", true), info("/rool-drive/notes", true), info("/rool-drive/notes/a.txt"), info("/home", true), info("/home/u/cache.txt"), info("/space", true), info("/space/notes", true), info("/space/notes/a.json")];
   const requests: { path: MachineFilePath; depth: FileDepth; signal: AbortSignal }[] = [];
   const feeds: AbortSignal[] = [];
+  const waits: (number | undefined)[] = [];
   let bootstraps = 0;
   let pending: ReturnType<typeof deferred<SyncReport>> | null = null;
   let read: ((path: MachineFilePath) => Promise<MachineFileInfo[]>) | null = null;
@@ -31,10 +32,12 @@ function setup() {
     requests.push({ path, depth, signal });
     if (read) return read(path);
     return values.filter(entry => entry.path === path || depth !== "0" && entry.path.startsWith(`${path}/`) && (depth === "infinity" || !entry.path.slice(path.length + 1).includes("/")));
-  }, async (token, signal) => {
+  }, async (token, signal, wait) => {
+    waits.push(wait);
     if (!token) {
       bootstraps++;
       feeds.push(signal);
+      if (bootstrap) return bootstrap();
       return { status: "ok", token: `start-${bootstraps}`, updates: [] };
     }
     pending = deferred<SyncReport>();
@@ -43,9 +46,14 @@ function setup() {
     return request.promise;
   });
   return {
-    watches, values, requests, feeds,
+    watches, values, requests, feeds, waits,
     get bootstraps() { return bootstraps; },
     setRead(next: typeof read) { read = next; },
+    async interrupt(error: Error) {
+      await until(() => pending !== null);
+      pending!.reject(error);
+      pending = null;
+    },
     async deliver(report: SyncReport) {
       await until(() => pending !== null);
       const request = pending!;
@@ -54,9 +62,9 @@ function setup() {
       await until(() => pending !== null || feeds.at(-1)?.aborted === true);
     },
     watch(path: MachineFilePath, depth: FileDepth = "1") {
-      let view = { entries: [] as MachineFileInfo[], loading: true, error: null as unknown };
+      let view = { entries: [] as MachineFileInfo[], loading: true, error: null as unknown, syncError: null as unknown };
       let count = 0;
-      const stop = watches.watch(path, depth, (entries, loading, error) => { view = { entries, loading, error }; count++; });
+      const stop = watches.watch(path, depth, (entries, loading, error, syncError) => { view = { entries, loading, error, syncError }; count++; });
       return { stop, get view() { return view; }, get count() { return count; } };
     },
   };
@@ -189,6 +197,60 @@ test("immediate cancellation skips snapshots and a later watch gets a fresh feed
   assert.equal(s.bootstraps, 2);
   assert(s.feeds[0].aborted);
   assert.deepEqual(s.requests.map(request => request.path), ["/rool-drive"]);
+});
+
+test("interrupted sync leaves existing and newly opened snapshots usable until an empty catch-up report", async t => {
+  const s = setup(); t.after(() => s.watches.dispose());
+  const folder = s.watch("/rool-drive/notes");
+  await until(() => !folder.view.loading);
+  const interrupted = new TypeError("Load failed");
+  await s.interrupt(interrupted);
+  await until(() => folder.view.syncError === interrupted);
+  assert.equal(folder.view.error, null);
+  assert.equal(folder.view.entries.length, 2);
+
+  const file = s.watch("/rool-drive/notes/a.txt", "0");
+  await until(() => !file.view.loading);
+  assert.equal(file.view.entries[0].etag, "v1");
+  assert.equal(file.view.error, null);
+  assert.equal(file.view.syncError, interrupted);
+
+  await s.deliver({ status: "ok", token: "next", updates: [] });
+  assert.equal(folder.view.syncError, null);
+  assert.equal(file.view.syncError, null);
+  assert.deepEqual(s.waits, [undefined, 30, undefined, 30]);
+  assert.equal(s.requests.length, 2);
+});
+
+test("a failed bootstrap allows snapshots and a fresh cursor closes the gap", async t => {
+  const interrupted = new TypeError("Load failed");
+  const recovery = deferred<SyncReport>();
+  const s = setup(async () => {
+    if (s.bootstraps === 1) throw interrupted;
+    return recovery.promise;
+  });
+  t.after(() => s.watches.dispose());
+  const path = "/rool-drive/notes/a.txt";
+  const file = s.watch(path, "0");
+  await until(() => !file.view.loading);
+  assert.equal(file.view.entries[0].etag, "v1");
+  assert.equal(file.view.error, null);
+  assert.equal(file.view.syncError, interrupted);
+
+  const denied = new Error("unreadable");
+  s.setRead(async path => {
+    if (path === "/home") throw denied;
+    return [info(path, false, "v2")];
+  });
+  const home = s.watch("/home");
+  await until(() => home.view.error === denied);
+  assert.equal(home.view.syncError, interrupted);
+  home.stop();
+
+  recovery.resolve({ status: "ok", token: "recovered", updates: [] });
+  await until(() => file.view.syncError === null && !file.view.loading);
+  assert.equal(file.view.entries[0].etag, "v2");
+  assert.deepEqual(s.requests.map(request => request.path), [path, "/home", path]);
 });
 
 test("failed snapshots expose errors and retry without blocking another scope", async t => {

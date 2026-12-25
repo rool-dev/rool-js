@@ -143,14 +143,20 @@ export interface MachineFileView {
   /** Null means absent only once loading is false and error is null. */
   readonly entry: MachineFileInfo | null;
   readonly loading: boolean;
+  /** Error loading this file's metadata, or null on success. */
   readonly error: unknown;
+  /** Live updates are interrupted. The last snapshot remains usable but may be stale. */
+  readonly syncError?: unknown;
 }
 
 export interface MachineDirectoryView {
   readonly directory: MachineFileInfo | null;
   readonly entries: readonly MachineFileInfo[];
   readonly loading: boolean;
+  /** Error loading this directory's metadata, or null on success. */
   readonly error: unknown;
+  /** Live updates are interrupted. The last snapshot remains usable but may be stale. */
+  readonly syncError?: unknown;
 }
 
 export interface MachineDirectoryWatchOptions {
@@ -282,15 +288,15 @@ class SyncedMachineFiles implements MachineFiles {
 
   watchFile(path: MachineFilePath, listener: (view: MachineFileView) => void): () => void {
     this.href(path);
-    return this.watches.watch(path, "0", (entries, loading, error) => {
-      listener({ entry: entries.find(entry => entry.path === path) ?? null, loading, error });
+    return this.watches.watch(path, "0", (entries, loading, error, syncError) => {
+      listener({ entry: entries.find(entry => entry.path === path) ?? null, loading, error, syncError });
     });
   }
 
   watchDirectory(path: MachineFilePath, listener: (view: MachineDirectoryView) => void, options: MachineDirectoryWatchOptions = {}): () => void {
     this.href(path);
-    return this.watches.watch(path, options.recursive ? "infinity" : "1", (entries, loading, error) => {
-      listener({ directory: entries.find(entry => entry.path === path) ?? null, entries: entries.filter(entry => entry.path !== path), loading, error });
+    return this.watches.watch(path, options.recursive ? "infinity" : "1", (entries, loading, error, syncError) => {
+      listener({ directory: entries.find(entry => entry.path === path) ?? null, entries: entries.filter(entry => entry.path !== path), loading, error, syncError });
     });
   }
 
