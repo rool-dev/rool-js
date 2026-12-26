@@ -65,6 +65,8 @@ test("watchers share one fetch and subscription, and ignore generic resource eve
     f.emit({ type: "account_changed", accountId: "a", timestamp: 1 });
     f.emit({ type: "machines_changed", machineId: "m", timestamp: 1 });
     f.emit({ type: "machine_members_changed", machineId: "m", timestamp: 1 });
+    f.emit({ type: "machine_access_requested", accountId: "a", timestamp: 1 });
+    f.emit({ type: "machine_access_changed", accountId: "a", timestamp: 1 });
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(f.calls, 1);
     f.setLoad(async () => answer(false));

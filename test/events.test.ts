@@ -25,6 +25,8 @@ test("empty polls and network retries do not emit extra resyncs", async () => {
         syncToken: "token-2",
         events: [
           { type: "account_changed", accountId: "account-1", timestamp: 1 },
+          { type: "machine_access_requested", accountId: "account-1", timestamp: 1 },
+          { type: "machine_access_changed", accountId: "account-2", timestamp: 2 },
           { type: "profile_changed", timestamp: 2 },
           { type: "email_access_changed", timestamp: 2 },
           { type: "user_app_data_changed", timestamp: 3 },
@@ -61,7 +63,7 @@ test("empty polls and network retries do not emit extra resyncs", async () => {
   const complete = new Promise<void>((resolve) => {
     const unsubscribe = events.subscribe((event) => {
       received.push(event);
-      if (received.length === 11) {
+      if (received.length === 13) {
         unsubscribe();
         resolve();
       }
@@ -79,6 +81,8 @@ test("empty polls and network retries do not emit extra resyncs", async () => {
   assert.deepEqual(received, [
     { type: "resync" },
     { type: "account_changed", accountId: "account-1", timestamp: 1 },
+    { type: "machine_access_requested", accountId: "account-1", timestamp: 1 },
+    { type: "machine_access_changed", accountId: "account-2", timestamp: 2 },
     { type: "profile_changed", timestamp: 2 },
     { type: "email_access_changed", timestamp: 2 },
     { type: "user_app_data_changed", timestamp: 3 },

@@ -79,4 +79,6 @@ const unsubscribe = client.events.subscribe((event) => {
 
 The feed sends `resync` when it starts and whenever it can no longer resume from the last event. On `resync`, refresh all state you maintain from the feed. A single event can cover several changes. Call `unsubscribe()` when the picker closes.
 
+For connections between machines, `machine_access_requested` tells the person who started the command to refresh their pending requests. `machine_access_changed` means a pending request or a connection may have changed. Both events carry `accountId` and `timestamp`, not the command or an approval decision. Neither changes the caller’s permissions.
+
 The session and user event feed require a signed-in person. For an [API token](/authentication/#api-tokens), read the resources you need directly and use `chat.follow()` to follow a run.

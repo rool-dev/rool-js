@@ -4,6 +4,8 @@ import { RoolProblem } from "./problem.js";
 export type RoolUserEvent =
   | { type: "maintenance"; message: string; timestamp: number }
   | { type: "acl_changed"; timestamp: number }
+  | { type: "machine_access_requested"; accountId: string; timestamp: number }
+  | { type: "machine_access_changed"; accountId: string; timestamp: number }
   | { type: "api_tokens_changed"; accountId: string; timestamp: number }
   | { type: "account_changed"; accountId: string; timestamp: number }
   | { type: "profile_changed"; timestamp: number }
@@ -193,6 +195,8 @@ function parseSyncEvent(value: unknown): RoolUserEvent | null {
   switch (value.type) {
     case "maintenance":
     case "acl_changed":
+    case "machine_access_requested":
+    case "machine_access_changed":
     case "api_tokens_changed":
     case "account_changed":
     case "profile_changed":
@@ -213,7 +217,8 @@ function parseSyncEvent(value: unknown): RoolUserEvent | null {
     return { type: value.type, message: value.message, timestamp: value.timestamp };
   }
   if (
-    (value.type === "account_changed" || value.type === "providers_changed" || value.type === "mcp_providers_changed" || value.type === "api_tokens_changed") &&
+    (value.type === "account_changed" || value.type === "providers_changed" || value.type === "mcp_providers_changed" || value.type === "api_tokens_changed" ||
+      value.type === "machine_access_requested" || value.type === "machine_access_changed") &&
     typeof value.accountId === "string"
   ) {
     return {
