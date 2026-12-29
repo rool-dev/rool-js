@@ -549,6 +549,10 @@ export interface AccountMachine {
   machineType: string;
   /** Whether it pays rent; a free machine is one of its account's plan. */
   rented: boolean;
+  /** What its files took at its last checkpoint or start. */
+  storageUsedBytes: number;
+  /** The most they may take, which an admin of its account sets with `setQuota`. */
+  storageQuotaBytes: number;
   createdAt: string;
   updatedAt: string;
   state: MachineLifecycleState;
