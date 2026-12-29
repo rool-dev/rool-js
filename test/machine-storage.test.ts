@@ -7,6 +7,8 @@ test("getStorage reads machine storage details and forwards cancellation", async
   const controller = new AbortController();
   const storage: MachineStorage = {
     usedBytes: 120,
+    quotaBytes: 500,
+    limitBytes: 100,
     planBytes: 100,
     availableBytes: 0,
     graceEndsAt: "2026-09-02T13:32:44.000Z",
@@ -19,21 +21,21 @@ test("getStorage reads machine storage details and forwards cancellation", async
       assert.equal(init?.method, "POST");
       assert.equal(init?.signal, controller.signal);
       assert.deepEqual(execBody(init), { argv: ["/usr/lib/rool/rool-tool", "disk-usage"], timeoutMs: 70_000 });
-      return execReply(JSON.stringify({ used_bytes: 120, plan_bytes: 100, grace_ends_at: Date.parse(storage.graceEndsAt!) / 1000, areas: storage.areas }));
+      return execReply(JSON.stringify({ used_bytes: 120, quota_bytes: 500, limit_bytes: 100, grace_ends_at: Date.parse(storage.graceEndsAt!) / 1000, areas: storage.areas }));
     },
   });
   assert.deepEqual(await client.machine("machine/id").getStorage({ signal: controller.signal }), storage);
 });
 
 test("getStorage validates fields and converts unused capacity and absent grace", async () => {
-  const valid = { used_bytes: 20, plan_bytes: 100, areas: { files: 5, conversations: 5, objects: 5, home: 3, other: 2 } };
+  const valid = { used_bytes: 20, quota_bytes: 100, limit_bytes: 100, areas: { files: 5, conversations: 5, objects: 5, home: 3, other: 2 } };
   for (const grace of [undefined, 0]) {
     const client = new RoolClient({ fetch: async () => execReply(JSON.stringify({ ...valid, grace_ends_at: grace })) });
     const storage = await client.machine("m1").getStorage();
     assert.equal(storage.availableBytes, 80);
     assert.equal(storage.graceEndsAt, null);
   }
-  for (const status of [null, {}, { ...valid, used_bytes: 1.5 }, { ...valid, plan_bytes: "100" }, { ...valid, grace_ends_at: null }, { ...valid, areas: {} }, { ...valid, areas: { ...valid.areas, files: "5" } }]) {
+  for (const status of [null, {}, { ...valid, used_bytes: 1.5 }, { ...valid, quota_bytes: "100" }, { ...valid, limit_bytes: undefined }, { ...valid, grace_ends_at: null }, { ...valid, areas: {} }, { ...valid, areas: { ...valid.areas, files: "5" } }]) {
     const client = new RoolClient({ fetch: async () => execReply(JSON.stringify(status)) });
     await assert.rejects(client.machine("m1").getStorage(), /invalid JSON/);
   }

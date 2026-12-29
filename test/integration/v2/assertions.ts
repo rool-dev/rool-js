@@ -25,6 +25,8 @@ export function assertMachineSummary(machine: MachineSummary): void {
   assert.deepEqual(machine.meta, {});
   assert(machine.role === "editor" || machine.role === "viewer");
   assert.equal(typeof machine.size, "number");
+  assert(Number.isSafeInteger(machine.storageUsedBytes) && machine.storageUsedBytes >= 0);
+  assert(Number.isSafeInteger(machine.storageQuotaBytes) && machine.storageQuotaBytes > 0);
   assertIsoDate(machine.createdAt, "machine.createdAt");
   assertIsoDate(machine.updatedAt, "machine.updatedAt");
   assert.equal(typeof machine.memberCount, "number");

@@ -266,7 +266,7 @@ export class RoolMachine {
     });
   }
 
-  /** Disk usage against the plan, split by what uses it. A first call on a large machine can take a while. */
+  /** Disk usage against the machine's limit, split by what uses it. A first call on a large machine can take a while. */
   getStorage(options: { signal?: AbortSignal } = {}): Promise<MachineStorage> {
     return machineStorage(this.execv.bind(this), options);
   }
@@ -358,6 +358,22 @@ export class RoolMachine {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type }),
+    });
+    if (response.status === 204) return;
+    return response.json();
+  }
+
+  /** Set the most the machine's files may take, as an admin of its account:
+   *  from 100 MB to 48 GB, a guard against one machine filling up. What the
+   *  account's machines may hold together is `RoolAccount.storage.totalBytes`. Fails with
+   *  `invalid_quota` outside that range. It applies when the machine next
+   *  starts; a running machine is stopped. Returns a summary for machine
+   *  members, or nothing for non-member admins. */
+  async setQuota(bytes: number): Promise<MachineSummary | void> {
+    const response = await this.transport.request(`${this.path}/quota`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bytes }),
     });
     if (response.status === 204) return;
     return response.json();

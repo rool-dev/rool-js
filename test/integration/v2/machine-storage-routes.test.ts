@@ -17,8 +17,10 @@ function assertConsistent(storage: MachineStorage): void {
   );
   assert.equal(
     storage.availableBytes,
-    Math.max(storage.planBytes - storage.usedBytes, 0),
+    Math.max(storage.limitBytes - storage.usedBytes, 0),
   );
+  assert(storage.limitBytes <= storage.quotaBytes);
+  assert.equal(storage.planBytes, storage.limitBytes);
 }
 
 async function main(): Promise<void> {
@@ -53,6 +55,14 @@ async function main(): Promise<void> {
     after.availableBytes <= before.availableBytes - body.byteLength,
     `machine availability fell by only ${before.availableBytes - after.availableBytes} bytes`,
   );
+
+  console.log("Setting the machine's quota...");
+  const quota = 300 * 1024 * 1024;
+  const summary = await machine.setQuota(quota);
+  assert.equal(summary?.storageQuotaBytes, quota);
+  // The machine was stopped to take the quota; reading starts it again.
+  assert.equal((await machine.getStorage()).quotaBytes, quota);
+  await assert.rejects(machine.setQuota(1), { status: 400, code: "invalid_quota" });
 
   console.log("\n✅ SDK whole-machine storage smoke tests passed.");
 }

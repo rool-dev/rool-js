@@ -96,7 +96,7 @@ if (resources.running) {
 }
 ```
 
-For disk usage, `machine.getStorage()` runs on the machine and reports bytes used by files, conversations, objects and home directories.
+For disk usage, `machine.getStorage()` runs on the machine and reports bytes used by files, conversations, objects and home directories, against the machine's limit. An account's machines share its storage (`account.storage`); `machine.setQuota(bytes)` sets the most one machine may take.
 
 ## Copies and checkpoints
 

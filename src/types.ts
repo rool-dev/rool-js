@@ -67,6 +67,9 @@ export interface RoolAccount {
   dpa: { since: string; basis: "plan" | "grant"; until: string | null } | null;
   /** The last hourly refill, or the account's creation on plans without one. */
   refilledAt: string;
+  /** What the account's machines hold together, and the most they may: its
+   *  plan's storage, and the disk of each machine it rents. */
+  storage: { usedBytes: number; totalBytes: number };
 }
 
 export interface AutoRecharge {
@@ -226,6 +229,8 @@ export interface PricedPlan {
      *  Hub, need no plan. */
     machineImages: boolean;
   };
+  /** The storage the plan gives the account, for all its machines together. */
+  includedStorageBytes: number;
   /** The models the plan includes; a user's own provider settings may take
    *  some of them away. */
   models: Array<{ id: string; name: string }>;
@@ -282,6 +287,10 @@ export interface MachineSummary {
   machineType: string;
   /** Whether it pays rent; a free machine is one of its account's plan. */
   rented: boolean;
+  /** What its files took at its last checkpoint or start. */
+  storageUsedBytes: number;
+  /** The most they may take, which an admin of its account sets with `setQuota`. */
+  storageQuotaBytes: number;
   size: number;
   createdAt: string;
   updatedAt: string;
@@ -358,10 +367,16 @@ export interface MachineStorageAreas {
 
 export interface MachineStorage {
   usedBytes: number;
+  /** The machine's own quota, which `setQuota` sets. */
+  quotaBytes: number;
+  /** The limit in force: the quota, or less when the account's storage
+   *  (`RoolAccount.storage`) leaves the machine less. */
+  limitBytes: number;
+  /** @deprecated Use `limitBytes`. */
   planBytes: number;
-  /** Room left under the plan; 0 while over it, never negative. */
+  /** Room left under the limit in force; 0 while over it, never negative. */
   availableBytes: number;
-  /** Set while usage is over the plan; writes stop at this time until usage is back under it. */
+  /** Set while usage is over the limit in force; writes stop at this time until usage is back under it. */
   graceEndsAt: string | null;
   areas: MachineStorageAreas;
 }
