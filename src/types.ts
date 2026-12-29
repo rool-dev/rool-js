@@ -289,8 +289,9 @@ export interface MachineSummary {
   rented: boolean;
   /** What its files took at its last checkpoint or start. */
   storageUsedBytes: number;
-  /** The most they may take, which an admin of its account sets with `setQuota`. */
-  storageQuotaBytes: number;
+  /** The quota an admin of its account set with `setQuota`: the most they may take.
+   *  Null without one. */
+  storageQuotaBytes: number | null;
   size: number;
   createdAt: string;
   updatedAt: string;
@@ -367,7 +368,8 @@ export interface MachineStorageAreas {
 
 export interface MachineStorage {
   usedBytes: number;
-  /** The machine's own quota, which `setQuota` sets. */
+  /** The quota the machine enforces: the one `setQuota` set, or without one the
+   *  most a machine can hold. */
   quotaBytes: number;
   /** The limit in force: the quota, or less when the account's storage
    *  (`RoolAccount.storage`) leaves the machine less. */
@@ -551,8 +553,9 @@ export interface AccountMachine {
   rented: boolean;
   /** What its files took at its last checkpoint or start. */
   storageUsedBytes: number;
-  /** The most they may take, which an admin of its account sets with `setQuota`. */
-  storageQuotaBytes: number;
+  /** The quota an admin of its account set with `setQuota`: the most they may take.
+   *  Null without one. */
+  storageQuotaBytes: number | null;
   createdAt: string;
   updatedAt: string;
   state: MachineLifecycleState;

@@ -364,13 +364,14 @@ export class RoolMachine {
   }
 
   /** Set the most the machine's files may take, as an admin of its account:
-   *  from 100 MB to 40 GB, a guard against one machine filling up. A new
-   *  machine has 40 GB, the most one machine can hold. What the
+   *  from 100 MiB to 40 GiB, a guard against one machine filling up. Null takes
+   *  the quota off, which is how a machine starts; it can then hold 40 GiB.
+   *  Setting 40 GiB is the same as null, and reads back as null. What the
    *  account's machines may hold together is `RoolAccount.storage.totalBytes`. Fails with
    *  `invalid_quota` outside that range. It applies when the machine next
    *  starts; a running machine is stopped. Returns a summary for machine
    *  members, or nothing for non-member admins. */
-  async setQuota(bytes: number): Promise<MachineSummary | void> {
+  async setQuota(bytes: number | null): Promise<MachineSummary | void> {
     const response = await this.transport.request(`${this.path}/quota`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },

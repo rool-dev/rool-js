@@ -63,6 +63,7 @@ async function main(): Promise<void> {
   // The machine was stopped to take the quota; reading starts it again.
   assert.equal((await machine.getStorage()).quotaBytes, quota);
   await assert.rejects(machine.setQuota(1), { status: 400, code: "invalid_quota" });
+  assert.equal((await machine.setQuota(null))?.storageQuotaBytes, null);
 
   console.log("\n✅ SDK whole-machine storage smoke tests passed.");
 }

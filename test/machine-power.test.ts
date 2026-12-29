@@ -74,10 +74,22 @@ test("setQuota sends the bytes and returns the member's summary, or nothing to a
   assert.equal(await admin.machine("m1").setQuota(5_000_000_000), undefined);
 });
 
+test("setQuota sends null to take the quota off", async () => {
+  const summary = { id: "m1", storageQuotaBytes: null };
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (_input, init) => {
+      assert.deepEqual(JSON.parse(init?.body as string), { bytes: null });
+      return json(summary);
+    },
+  });
+  assert.deepEqual(await client.machine("m1").setQuota(null), summary);
+});
+
 test("setQuota surfaces a quota the server refuses", async () => {
   const client = clientAnswering({ method: "PUT", path: "/v2/machines/m1/quota" }, () => json({
     type: "about:blank", title: "Invalid quota", status: 400, code: "invalid_quota",
-    detail: "The body must be { bytes }, a whole number from 104857600 to 51539607552.",
+    detail: "The body must be { bytes }: a whole number from 104857600 to 42949672960, or null for no quota.",
   }, 400));
   await assert.rejects(client.machine("m1").setQuota(1), { status: 400, code: "invalid_quota" });
 });
