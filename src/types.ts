@@ -1,4 +1,4 @@
-/** The known plans, and any the server adds later. An account with no plan has `team` today; treat `none` the same, the name it will get. */
+/** The known plans, and any the server adds later. An account with no plan has `none`. */
 export type RoolPlan =
   | "none"
   | "standard"
@@ -6,7 +6,6 @@ export type RoolPlan =
   | "pro"
   | "essential"
   | "scale"
-  | "team"
   | (string & {});
 export type ClientCompatibility = "ok" | "unsupported";
 
