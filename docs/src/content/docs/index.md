@@ -46,7 +46,7 @@ The examples below use one machine to store meeting notes and track action items
 ```ts
 const [home] = await client.listAccounts();
 const account = client.account(home.id);
-const { id } = await account.machines.create({ name: "Meetings" });
+const { id } = await account.machines.create({ name: "Meetings", memoryMib: 512 });
 const machine = client.machine(id);
 ```
 

@@ -44,11 +44,11 @@ export function createTestClient(
 
 export async function createHomeMachine(
   client: RoolClient,
-  settings: AccountMachineCreation,
+  settings: Omit<AccountMachineCreation, "memoryMib"> & { memoryMib?: number },
 ): Promise<MachineSummary> {
   const home = (await client.listAccounts()).find((account) => account.home);
   assert(home, "Signed-in user must have a home account");
-  const created = await client.account(home.id).machines.create(settings);
+  const created = await client.account(home.id).machines.create({ memoryMib: 512, ...settings });
   assert("name" in created, "Human creation returns a machine summary");
   return created;
 }

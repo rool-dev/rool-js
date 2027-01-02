@@ -55,7 +55,7 @@ test("CI creation, split dashboard credentials and non-member drive/MCP access",
     assert(actions.every(a => a.id.startsWith("machine.")));
     const token = await issue("CI smoke", grants);
     const ci = clientFor(token);
-    const created = await ci.account(accountId).machines.create({ name: "CI smoke", machineImageId: process.env.ROOL_TEST_MACHINE_IMAGE_ID });
+    const created = await ci.account(accountId).machines.create({ memoryMib: 512, name: "CI smoke", machineImageId: process.env.ROOL_TEST_MACHINE_IMAGE_ID });
     machines.add(created.id);
     const machine = ci.machine(created.id);
     assert.equal((await machine.get()).role, null);
@@ -86,7 +86,7 @@ test("CI creation, split dashboard credentials and non-member drive/MCP access",
     assert.equal((await machine.exec({ command: "id -u" })).stdout, uid);
     console.log("CI image, own UID, files, prompt, isolation and live grant reductions: OK");
 
-    const dashboard = await account.machines.create({ name: "Dashboard smoke" });
+    const dashboard = await account.machines.create({ memoryMib: 512, name: "Dashboard smoke" });
     machines.add(dashboard.id);
     const personal = human.machine(dashboard.id);
     await assert.rejects(() => ci.machine(dashboard.id).delete(), { status: 403 });
@@ -94,7 +94,7 @@ test("CI creation, split dashboard credentials and non-member drive/MCP access",
     machines.delete(created.id);
     assert.equal((await account.apiTokens.get(token.id)).revision, token.revision);
     const provisioner = await issue("Create only", [grants[0]]);
-    const minimal = await clientFor(provisioner).account(accountId).machines.create({ name: "No summary" });
+    const minimal = await clientFor(provisioner).account(accountId).machines.create({ memoryMib: 512, name: "No summary" });
     machines.add(minimal.id);
     assert.deepEqual(Object.keys(minimal), ["id"]);
     await human.machine(minimal.id).delete();

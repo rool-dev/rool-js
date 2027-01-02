@@ -161,7 +161,7 @@ export class RoolClient {
     };
   }
 
-  /** What Rool sells, for the caller's market: plans, rented machine types,
+  /** What Rool sells, for the caller's market: plans, machine sizes,
    *  dollars and what each call costs. The market follows the caller's platform
    *  and country, and the currency their home account already pays in on the
    *  web, if any; pass `account` to use another account they are on, as when

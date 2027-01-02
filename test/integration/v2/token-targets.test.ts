@@ -15,7 +15,7 @@ test("explicit token targets, guest groups, isolation and revision round trips",
   const tokenIds: string[] = [];
   const machines: string[] = [];
   try {
-    const existing = await account.machines.create({ name: "Target smoke, existing" });
+    const existing = await account.machines.create({ memoryMib: 512, name: "Target smoke, existing" });
     machines.push(existing.id);
     const grants: ApiTokenGrant[] = [
       { target: "account", machineId: null, actions: ["account.read", "account.machines.create"] },
@@ -31,7 +31,7 @@ test("explicit token targets, guest groups, isolation and revision round trips",
     const token = await account.apiTokens.create({ name: "Target smoke", grants });
     tokenIds.push(token.id);
     const client = new RoolClient({ apiUrl: API_URL, apiToken: token.token });
-    const created = await client.account(account.id).machines.create({ name: "Target smoke, created" });
+    const created = await client.account(account.id).machines.create({ memoryMib: 512, name: "Target smoke, created" });
     machines.push(created.id);
     const machine = client.machine(created.id);
     await client.machine(existing.id).get();

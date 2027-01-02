@@ -36,9 +36,9 @@ const machineImage: MachineImage = {
   }],
 };
 
-test("duplicate sends only the name, account and machine type", async () => {
+test("duplicate sends only the name, account and size", async () => {
   const { client, requests } = recordingClient(() => ({ id: "copy" }));
-  const settings = { name: "Copy", accountId: "account", type: "R1" };
+  const settings = { name: "Copy", accountId: "account", memoryMib: 1024 };
   // @ts-expect-error Image selection is only supported by create().
   await client.machine("original").duplicate({ ...settings, machineImageId: "img" });
   assert.deepEqual(requests, [

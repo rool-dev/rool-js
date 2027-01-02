@@ -361,8 +361,8 @@ export class RoolMachine {
     return response.json();
   }
 
-  /** @deprecated Use `setMemory`. Sets the size by its old name, or with null
-   *  the one its account's plan gives a new machine. */
+  /** @deprecated Use `setMemory`. Sets the size by its old name. With null it
+   *  sets a legacy default that follows the account's plan. */
   async setType(type: string | null): Promise<MachineSummary | void> {
     const response = await this.transport.request(`${this.path}/type`, {
       method: "PUT",

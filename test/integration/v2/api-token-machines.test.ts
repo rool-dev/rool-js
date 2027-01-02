@@ -18,7 +18,7 @@ test("local machine operations enforce API token grants and guest identities", {
   try {
     siblingId = (await human.listMachines()).find(machine => machine.id !== created.id)?.id;
     if (!siblingId) {
-      siblingId = (await human.account(created.accountId).machines.create({ name: `SDK token scope ${Date.now()}` })).id;
+      siblingId = (await human.account(created.accountId).machines.create({ memoryMib: 512, name: `SDK token scope ${Date.now()}` })).id;
       createdSibling = true;
     }
     const full = await management.create({ name: "Machine smoke", grants: [{ target: "machine" as const, machineId: created.id, actions: [

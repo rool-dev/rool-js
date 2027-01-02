@@ -171,7 +171,7 @@ test("checkpoints.restore returns the new checkpoint and the replaced one", asyn
   assert.deepEqual(await client.machine("m1").checkpoints.restore("s1_a"), restore);
 });
 
-test("setType sends null to make a rented machine free", async () => {
+test("setType sends null for the legacy default", async () => {
   const client = new RoolClient({
     apiUrl: "https://api.example.test",
     fetch: async (input, init) => {

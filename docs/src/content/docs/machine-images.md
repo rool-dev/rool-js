@@ -27,6 +27,7 @@ const account = client.account(accountId);
 const copy = await account.machineImages.copyFromHub(hubImageId);
 const created = await account.machines.create({
   name: "Print studio",
+  memoryMib: 512,
   machineImageId: copy.id,
 });
 ```

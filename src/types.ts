@@ -41,7 +41,7 @@ export interface RoolAccount {
   /** The user's charges on the account in the last 24 hours; 0 on an account with one member. */
   spentUsd: number;
   plan: RoolPlan;
-  /** The dollar balance, which pays rent and refills the credits when they run low. */
+  /** The dollar balance, which refills the credits when they run low. */
   balanceUsd: number;
   /** The credit balance, which pays for AI, in credits: 1,000 are a dollar. */
   balanceCredits: number;
@@ -65,8 +65,7 @@ export interface RoolAccount {
   dpa: { since: string; basis: "plan" | "grant"; until: string | null } | null;
   /** The last hourly refill, or the account's creation on plans without one. */
   refilledAt: string;
-  /** What the account's machines hold together, and the most they may: its
-   *  plan's storage, and the disk of each machine it rents. */
+  /** What the account's machines hold together, and what its plan includes. */
   storage: { usedBytes: number; totalBytes: number };
 }
 
@@ -223,8 +222,6 @@ export interface PricedPlan {
    *  credits has no hourly refill: each paid month raises the credits to
    *  `monthly`, and credits left from the month before are not added on top. */
   credits: { start: number; hourly: number; monthly: number; cap: number };
-  /** The size a new machine on the plan is given, in MiB. */
-  machineMemoryMib: number;
   /** What the plan lets the account's machines do. */
   features: {
     customHostname: boolean;
@@ -233,7 +230,7 @@ export interface PricedPlan {
      *  Hub, need no plan. */
     machineImages: boolean;
   };
-  /** @deprecated Use `machineMemoryMib` and `features`. No plan limits the
+  /** @deprecated Use `features`. No plan limits the
    *  number of machines, and none is free. */
   freeMachines: {
     count: number;
@@ -327,11 +324,8 @@ export interface MachineSettings {
 }
 
 export interface AccountMachineCreation extends MachineSettings {
-  /** Its size, one of `Pricing.memory.sizesMib`. Without one it gets the
-   *  size its account's plan gives a new machine, and a copy the original's. */
-  memoryMib?: number | null;
-  /** @deprecated Use `memoryMib`. */
-  type?: string | null;
+  /** Its size, one of `Pricing.memory.sizesMib`. */
+  memoryMib: number;
   /** A machine image of the paying account to boot on; the stock system by default. */
   machineImageId?: string | null;
 }
@@ -340,7 +334,11 @@ export interface AccountMachineCreation extends MachineSettings {
 export type MachineCreationResult = MachineSummary | { id: string };
 
 /** Settings for duplicating a machine. */
-export interface MachineCreation extends Pick<AccountMachineCreation, "name" | "memoryMib" | "type"> {
+export interface MachineCreation extends MachineSettings {
+  /** The copy's size, one of `Pricing.memory.sizesMib`; the original's by default. */
+  memoryMib?: number | null;
+  /** @deprecated Use `memoryMib`. */
+  type?: string | null;
   /** An account the user administers; by default where the original's work is paid from. */
   accountId?: string | null;
 }

@@ -197,7 +197,6 @@ async function main(): Promise<void> {
   assert(["stripe", "apple"].includes(pricing.market.kind));
   for (const plan of pricing.plans) {
     assert(plan.credits.start <= plan.credits.cap);
-    assert(pricing.memory.sizesMib.includes(plan.machineMemoryMib));
     for (const upgrade of plan.upgrades)
       assert(pricing.plans.some((p) => p.id === upgrade));
   }

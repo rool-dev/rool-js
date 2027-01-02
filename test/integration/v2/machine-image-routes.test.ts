@@ -72,7 +72,7 @@ async function main(): Promise<void> {
 
   console.log("A new machine runs the stock system...");
   const created = machineCleanup.track(
-    await client.account(home.id).machines.create({ name: `SDK machine image ${Date.now()}` }),
+    await client.account(home.id).machines.create({ memoryMib: 512, name: `SDK machine image ${Date.now()}` }),
   );
   assert("machineImage" in created);
   assert.equal(created.machineImage, null);

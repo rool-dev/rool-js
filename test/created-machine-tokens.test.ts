@@ -29,9 +29,9 @@ test("token machine creation sends account and image and accepts an ID-only resp
   const client = new RoolClient({ apiToken: "ci.secret", fetch: async (url, init) => {
     assert(String(url).endsWith("/v2/machines"));
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer ci.secret");
-    assert.deepEqual(JSON.parse(String(init?.body)), { name: "CI", accountId: "company", machineImageId: "image" });
+    assert.deepEqual(JSON.parse(String(init?.body)), { memoryMib: 512, name: "CI", accountId: "company", machineImageId: "image" });
     return Response.json({ id: "created" }, { status: 201 });
   } });
-  const result: MachineCreationResult = await client.account("company").machines.create({ name: "CI", machineImageId: "image" });
+  const result: MachineCreationResult = await client.account("company").machines.create({ memoryMib: 512, name: "CI", machineImageId: "image" });
   assert.deepEqual(result, { id: "created" });
 });

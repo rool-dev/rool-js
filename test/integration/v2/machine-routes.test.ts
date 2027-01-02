@@ -50,6 +50,15 @@ async function main(): Promise<void> {
   assert.deepEqual(await machine.settings.replace(renamed), renamed);
   assert.deepEqual(await machine.settings.get(), renamed);
 
+  console.log("Changing the size...");
+  assert.equal(created.memoryMib, 512);
+  const resized = await machine.setMemory(1024);
+  assert(resized);
+  assert.equal(resized.memoryMib, 1024);
+  assert.equal((await machine.get()).memoryMib, 1024);
+  await expectProblem(() => machine.setMemory(768), 400, "invalid_machine_memory");
+  await machine.setMemory(512);
+
   console.log("Setting the theme, icon and instructions...");
   const theme = { mode: "dark" };
   const icon = "data:image/png;base64,iVBORw0KGgo=";

@@ -18,11 +18,11 @@ console.log(summary.name, summary.accountId, summary.memoryMib);
 
 ## Create and configure
 
-Create a machine on the [account](/accounts-and-permissions/) that will pay for it. This example uses the standard Rool system. To [start from an image](/machine-images/#start-from-the-hub), pass `machineImageId` alongside `name`.
+Create a machine on the [account](/accounts-and-permissions/) that will pay for it. This example uses the standard Rool system. To [start from an image](/machine-images/#start-from-the-hub), add `machineImageId`.
 
 ```ts
 const account = client.account(accountId);
-const created = await account.machines.create({ name: "Meetings" });
+const created = await account.machines.create({ name: "Meetings", memoryMib: 512 });
 const meetings = client.machine(created.id);
 ```
 
@@ -38,7 +38,7 @@ await meetings.settings.setInstructions(
 
 ## Size and cost
 
-A machine's size is its memory. Omitting `memoryMib` at creation gives the size the account's plan gives a new machine. To list the sizes and what one costs:
+A machine's size is its memory, given as `memoryMib` when it is made. To list the sizes and what one costs:
 
 ```ts
 const { memory, dollars } = await client.getPricing();
@@ -48,7 +48,7 @@ for (const memoryMib of memory.sizesMib) {
 }
 ```
 
-**A machine is charged for its size in every hour it exists, stopped or running.** The charge is taken from the account's credits. Use `machine.setMemory(memoryMib)` to change a machine's size; a change of plan leaves it as it is. An account may have as many machines as it likes. While it has no credits, its machines start with the smallest size.
+**A machine is charged for its size in every hour it exists, stopped or running.** The charge is taken from the account's credits. Use `machine.setMemory(memoryMib)` to change a machine's size. A running machine is stopped and starts with the new size at its next use. A change of plan leaves the size as it is. An account may have as many machines as it likes. While it has no credits, its machines start with the smallest size.
 
 CPU time a machine uses is charged to the same credits, at `cpu.usdPerMinute`.
 
