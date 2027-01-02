@@ -15,7 +15,7 @@ async function main(): Promise<void> {
   console.log("Every plan says whether it includes editing machine images...");
   const { plans } = await client.getPricing();
   for (const plan of plans) {
-    assert.equal(typeof plan.freeMachines.machineImages, "boolean");
+    assert.equal(typeof plan.features.machineImages, "boolean");
   }
 
   console.log("An account lists its machine images...");

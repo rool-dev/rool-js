@@ -54,8 +54,7 @@ export interface RoolAccount {
   autoRecharge: AutoRecharge | null;
   /** Whether a top-up has saved a card, which auto-recharge needs. */
   savedCard: boolean;
-  /** When rent debt shut the account's machines; null while they may run. A
-   *  top-up that pays the debt opens it again. */
+  /** @deprecated Always null: no account is shut. */
   shutAt: string | null;
   /** End of a granted (not bought) plan, past or present; null if never granted. */
   compedUntil: string | null;
@@ -147,8 +146,8 @@ export interface Offer {
   appleProductId: string | null;
 }
 
-/** What Rool sells, for the caller's market: plans, rented machine types,
- *  dollars and the price of each call. */
+/** What Rool sells, for the caller's market: plans, machine sizes, dollars
+ *  and the price of each call. */
 export interface Pricing {
   market: PricingMarket;
   /** The consumer plans, cheapest first. */
@@ -157,13 +156,23 @@ export interface Pricing {
    *  Processing Agreement. An account on any consumer plan may buy one that
    *  has a `subscription`. An account's `plan` may be in either list. */
   businessPlans: PricedPlan[];
-  /** An account without a plan: no refill and no new free machines. */
+  /** An account without a plan: no refill. */
   noPlan: {
     /** How far its dollars refill its credits. */
     creditCap: number;
     models: Array<{ id: string; name: string }>;
   };
-  /** The types a rented machine may have. A rented machine has every feature. */
+  /** The sizes a machine may have, in MiB. A machine costs `usdPerUnitHour`
+   *  for each `unitMib` of its memory in every hour it exists, stopped or
+   *  running, taken from the account's credits. */
+  memory: { sizesMib: number[]; unitMib: number; usdPerUnitHour: number };
+  /** What the account's machines hold together above its plan's
+   *  `includedStorageBytes`, taken from its credits. */
+  storage: { usdPerGbMonth: number };
+  /** CPU time the account's machines use, taken from its credits. */
+  cpu: { usdPerMinute: number };
+  /** @deprecated Use `memory`. The sizes under their old names, each with
+   *  what it costs a month as its rent. */
   machineTypes: RentedMachineType[];
   dollars: {
     /** A credit's worth: 1,000 credits are a dollar. */
@@ -173,7 +182,7 @@ export interface Pricing {
     /** Below this many credits, dollars refill them to the cap, by at most
      *  this much at a time. */
     fill: { belowCredits: number; maxUsd: number };
-    /** How many days of its rent an account's dollars may fall below zero. */
+    /** @deprecated Always 0: no account goes into debt. */
     overdraftDays: number;
   };
   /** What calls cost, in dollars: every model first, then the other items. */
@@ -214,8 +223,18 @@ export interface PricedPlan {
    *  credits has no hourly refill: each paid month raises the credits to
    *  `monthly`, and credits left from the month before are not added on top. */
   credits: { start: number; hourly: number; monthly: number; cap: number };
-  /** The machines the plan gives, and what each of them has. Machines beyond
-   *  `count` are rented. */
+  /** The size a new machine on the plan is given, in MiB. */
+  machineMemoryMib: number;
+  /** What the plan lets the account's machines do. */
+  features: {
+    customHostname: boolean;
+    mcp: boolean;
+    /** Editing machine images. Running one, and copying one from the Rool
+     *  Hub, need no plan. */
+    machineImages: boolean;
+  };
+  /** @deprecated Use `machineMemoryMib` and `features`. No plan limits the
+   *  number of machines, and none is free. */
   freeMachines: {
     count: number;
     type: string;
@@ -235,12 +254,13 @@ export interface PricedPlan {
   models: Array<{ id: string; name: string }>;
 }
 
+/** @deprecated Use `Pricing.memory`. */
 export interface RentedMachineType {
   type: string;
   memoryMib: number;
   vcpus: number;
   storageBytes: number;
-  /** In dollars, paid by the second from the account's dollar balance. */
+  /** What the size costs a month, in dollars' worth of credits. */
   monthlyRent: Price;
 }
 
@@ -282,9 +302,11 @@ export interface MachineSummary {
   /** The account that pays for the user's work on it: the machine's account
    *  when they are on its roster, their home account otherwise. */
   payingAccountId: string;
-  /** The hardware it boots with: its own type when rented, its plan's when free. */
+  /** Its size: its memory in MiB. Only `setMemory` changes it. */
+  memoryMib: number;
+  /** @deprecated Use `memoryMib`. */
   machineType: string;
-  /** Whether it pays rent; a free machine is one of its account's plan. */
+  /** @deprecated Every machine is charged for its memory. */
   rented: boolean;
   /** What its files took at its last checkpoint or start. */
   storageUsedBytes: number;
@@ -305,9 +327,10 @@ export interface MachineSettings {
 }
 
 export interface AccountMachineCreation extends MachineSettings {
-  /** A type from `Pricing.machineTypes` rents the machine; without one it
-   *  takes one of the plan's free machines. Required on an account with no
-   *  plan, where a copy defaults to the original's. */
+  /** Its size, one of `Pricing.memory.sizesMib`. Without one it gets the
+   *  size its account's plan gives a new machine, and a copy the original's. */
+  memoryMib?: number | null;
+  /** @deprecated Use `memoryMib`. */
   type?: string | null;
   /** A machine image of the paying account to boot on; the stock system by default. */
   machineImageId?: string | null;
@@ -317,7 +340,7 @@ export interface AccountMachineCreation extends MachineSettings {
 export type MachineCreationResult = MachineSummary | { id: string };
 
 /** Settings for duplicating a machine. */
-export interface MachineCreation extends Pick<AccountMachineCreation, "name" | "type"> {
+export interface MachineCreation extends Pick<AccountMachineCreation, "name" | "memoryMib" | "type"> {
   /** An account the user administers; by default where the original's work is paid from. */
   accountId?: string | null;
 }
@@ -546,9 +569,11 @@ export interface AccountMachine {
   /** The admin's own role on it; null when they are not a member. */
   role: MachineRole | null;
   memberCount: number;
-  /** The hardware it boots with; a rented one's rent is in `getPricing().machineTypes`. */
+  /** Its size: its memory in MiB. */
+  memoryMib: number;
+  /** @deprecated Use `memoryMib`. */
   machineType: string;
-  /** Whether it pays rent; a free machine is one of its account's plan. */
+  /** @deprecated Every machine is charged for its memory. */
   rented: boolean;
   /** What its files took at its last checkpoint or start. */
   storageUsedBytes: number;

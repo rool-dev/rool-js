@@ -17,7 +17,7 @@ console.log(home.name, home.plan, members.length);
 
 ## Balances and spending
 
-The account that owns the machine (`accountId`) pays its [rent](/machines-and-sharing/#hardware-and-rent), if any. Members of that account use its AI credits on the machine. Guests who only have access to the machine use their home account's credits.
+The account that owns the machine (`accountId`) pays for [its size and CPU time](/machines-and-sharing/#size-and-cost) from its credits. Members of that account use its AI credits on the machine. Guests who only have access to the machine use their home account's credits.
 
 To show a signed-in user the relevant credit balance, use the machine summary's `payingAccountId`:
 
@@ -27,7 +27,7 @@ const payer = await client.account(payingAccountId).get();
 console.log(payer.balanceCredits);
 ```
 
-An account's dollar balance (`balanceUsd`) covers rent and can automatically refill low AI credits. Use `client.getPricing()` for current plans, machine types and usage rates. On the web, subscription prices use the currency your home account already pays in, or one based on your country if it has none. Pass `{ account }` to see prices for another account you belong to.
+An account's dollar balance (`balanceUsd`) automatically refills low credits. Use `client.getPricing()` for current plans, machine sizes and usage rates. On the web, subscription prices use the currency your home account already pays in, or one based on your country if it has none. Pass `{ account }` to see prices for another account you belong to.
 
 An account's machines share its storage: `storage.usedBytes` is what they hold together and `storage.totalBytes` the most they may.
 

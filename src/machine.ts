@@ -339,20 +339,30 @@ export class RoolMachine {
     this.transport.deleted();
   }
 
-  duplicate({ name, accountId, type }: MachineCreation): Promise<MachineSummary> {
+  duplicate({ name, accountId, memoryMib, type }: MachineCreation): Promise<MachineSummary> {
     return this.transport.requestJson(`${this.path}/duplicate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, accountId, type }),
+      body: JSON.stringify({ name, accountId, memoryMib, type }),
     });
   }
 
-  /** Rent the machine at a type, or with null make it one of its plan's free
-   *  machines, as an admin of its account. Null fails with
-   *  `machine_limit_exceeded` when the plan has no free machine left, and
-   *  with `invalid_machine_type` on an account with no plan. It boots that
-   *  way next time; a running machine is stopped. Returns a summary for
-   *  machine members, or nothing for non-member admins. */
+  /** Set the machine's size, one of `getPricing().memory.sizesMib`, as an
+   *  admin of its account. Another size fails with `invalid_machine_memory`.
+   *  It boots that way next time; a running machine is stopped. Returns a
+   *  summary for machine members, or nothing for non-member admins. */
+  async setMemory(memoryMib: number): Promise<MachineSummary | void> {
+    const response = await this.transport.request(`${this.path}/memory`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memoryMib }),
+    });
+    if (response.status === 204) return;
+    return response.json();
+  }
+
+  /** @deprecated Use `setMemory`. Sets the size by its old name, or with null
+   *  the one its account's plan gives a new machine. */
   async setType(type: string | null): Promise<MachineSummary | void> {
     const response = await this.transport.request(`${this.path}/type`, {
       method: "PUT",

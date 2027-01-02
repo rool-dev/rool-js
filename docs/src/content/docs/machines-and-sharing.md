@@ -11,7 +11,7 @@ Use `client.listMachines()` for a machine picker. For an inventory of machines a
 ```ts
 const machine = client.machine(machineId);
 const summary = await machine.get();
-console.log(summary.name, summary.accountId, summary.machineType);
+console.log(summary.name, summary.accountId, summary.memoryMib);
 ```
 
 `client.machine(id)` creates or reuses a local handle. `get()` fetches the current summary. The ID stays the same when you rename the machine or switch images.
@@ -36,18 +36,21 @@ await meetings.settings.setInstructions(
 );
 ```
 
-## Hardware and rent
+## Size and cost
 
-Omitting `type` at creation uses one of the machines included in the account's plan. Passing a `type` rents a machine at that type's rate. To list available hardware and monthly prices:
+A machine's size is its memory. Omitting `memoryMib` at creation gives the size the account's plan gives a new machine. To list the sizes and what one costs:
 
 ```ts
-const { machineTypes } = await client.getPricing();
-for (const { type, vcpus, memoryMib, monthlyRent } of machineTypes) {
-  console.log(type, vcpus, memoryMib, monthlyRent.amount, monthlyRent.currency);
+const { memory, dollars } = await client.getPricing();
+for (const memoryMib of memory.sizesMib) {
+  const creditsPerHour = ((memoryMib / memory.unitMib) * memory.usdPerUnitHour) / dollars.usdPerCredit;
+  console.log(memoryMib, creditsPerHour);
 }
 ```
 
-**Rent continues while the machine is stopped.** Check `summary.rented` to see whether a machine incurs rent. Use `machine.setType(type)` to change hardware. If the plan has an unused slot, `machine.setType(null)` switches the machine to the plan's hardware and ends the rent.
+**A machine is charged for its size in every hour it exists, stopped or running.** The charge is taken from the account's credits. Use `machine.setMemory(memoryMib)` to change a machine's size; a change of plan leaves it as it is. An account may have as many machines as it likes. While it has no credits, its machines start with the smallest size.
+
+CPU time a machine uses is charged to the same credits, at `cpu.usdPerMinute`.
 
 ## Share a machine
 

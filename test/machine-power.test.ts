@@ -24,6 +24,23 @@ test("stop posts to the machine's stop route", async () => {
   await client.machine("m1").stop();
 });
 
+test("setMemory sends the size and returns the member's summary, or nothing to a non-member admin", async () => {
+  const summary = { id: "m1", memoryMib: 1024, role: "editor" };
+  let status = 200;
+  const client = new RoolClient({
+    apiUrl: "https://api.example.test",
+    fetch: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/v2/machines/m1/memory");
+      assert.equal(init?.method, "PUT");
+      assert.deepEqual(JSON.parse(init?.body as string), { memoryMib: 1024 });
+      return status === 204 ? new Response(null, { status }) : json(summary);
+    },
+  });
+  assert.deepEqual(await client.machine("m1").setMemory(1024), summary);
+  status = 204;
+  assert.equal(await client.machine("m1").setMemory(1024), undefined);
+});
+
 test("setType sends the type and returns the member's summary", async () => {
   const summary = { id: "m1", machineType: "R1", role: "editor" };
   const client = new RoolClient({

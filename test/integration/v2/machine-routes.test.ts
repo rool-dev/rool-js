@@ -79,8 +79,8 @@ async function main(): Promise<void> {
   const plan = (await client.getPricing()).plans.find(
     (plan) => plan.id === home?.plan,
   );
-  // An account with no plan rents its machines, which have every feature.
-  const customHostname = plan?.freeMachines.customHostname ?? true;
+  // An account with no plan has no plan's features.
+  const customHostname = plan?.features.customHostname ?? false;
   if (!customHostname) {
     await expectProblem(
       () => machine.setHostname(`sdk-${Date.now()}`),

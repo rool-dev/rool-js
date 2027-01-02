@@ -171,12 +171,12 @@ test("account machines list and create bind accountId", async () => {
   });
   assert.deepEqual(await client.account("a/1").machines.list(), [machine]);
   assert.deepEqual(
-    await client.account("a/1").machines.create({ name: "Box", type: "R1", machineImageId: "img1" }),
+    await client.account("a/1").machines.create({ name: "Box", memoryMib: 1024, machineImageId: "img1" }),
     machine,
   );
   assert.deepEqual(requests, [
     { method: "GET", path: "/v2/accounts/a%2F1/machines", body: undefined },
-    { method: "POST", path: "/v2/machines", body: { name: "Box", type: "R1", machineImageId: "img1", accountId: "a/1" } },
+    { method: "POST", path: "/v2/machines", body: { name: "Box", memoryMib: 1024, machineImageId: "img1", accountId: "a/1" } },
   ]);
 });
 
